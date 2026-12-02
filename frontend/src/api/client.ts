@@ -140,11 +140,28 @@ export const api = {
 
   async verifyApiKey(candidateKey: string): Promise<AuthSession> {
     const cleanKey = candidateKey.trim();
-    const res = await authFetch(
-      '/auth/session',
-      {},
-      cleanKey ? { overrideKey: cleanKey } : { skipAuth: true }
-    );
+    const fetchCfg = cleanKey ? { overrideKey: cleanKey } : { skipAuth: true };
+    const res = await authFetch('/auth/session', {}, fetchCfg);
+
+    // Backwards-compatibility fallback if connected to an older backend without /auth/session
+    if (res.status === 404) {
+      const legacyRes = await authFetch('/dashboard/summary', {}, fetchCfg);
+      await handleResponse(legacyRes);
+      return {
+        authEnabled: true,
+        publicReadAccess: false,
+        authenticated: Boolean(cleanKey),
+        keyProvided: Boolean(cleanKey),
+        keyValid: Boolean(cleanKey),
+        role: null,
+        effectiveRole: null,
+        name: 'Authenticated Key',
+        canRead: true,
+        canOperate: true,
+        canAdmin: true,
+      };
+    }
+
     return handleResponse<AuthSession>(res);
   },
 
