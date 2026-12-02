@@ -597,6 +597,7 @@
   flex-direction: column;
   height: 100%;
   flex: 1;
+  min-height: 0;
 }
 
 .drawerBody {
@@ -606,6 +607,133 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+/* ── Quick Paste Autofill Panel ─────────────────────────── */
+.quickPasteCard {
+  background-color: var(--cp-bg-well);
+  border: 1px solid var(--cp-border-subtle);
+  border-left: 3px solid var(--cp-status-up);
+  border-radius: var(--cp-radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.quickPasteHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quickPasteTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cp-text-primary);
+}
+
+.quickPasteTitleIcon {
+  color: var(--cp-status-up);
+}
+
+.quickPasteActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.miniBtn {
+  background-color: var(--cp-bg-surface);
+  color: var(--cp-text-secondary);
+  border: 1px solid var(--cp-border-subtle);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all var(--cp-transition-micro);
+}
+
+.miniBtn:hover {
+  color: var(--cp-text-primary);
+  border-color: var(--cp-border-strong);
+  background-color: var(--cp-bg-surface-elevated);
+}
+
+.quickPasteTextarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  background-color: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+  border: 1px solid var(--cp-border-subtle);
+  border-radius: var(--cp-radius-sm);
+  padding: 8px 10px;
+  font-family: var(--cp-font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  outline: none;
+  transition: border-color var(--cp-transition-micro);
+}
+
+.quickPasteTextarea:focus {
+  border-color: var(--cp-status-up);
+}
+
+.quickPasteFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quickPasteHint {
+  font-size: 11px;
+  color: var(--cp-text-muted);
+}
+
+.quickPasteMatched {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cp-status-up);
+}
+
+.formatGuideBox {
+  background-color: var(--cp-bg-surface);
+  border: 1px dashed var(--cp-border-strong);
+  border-radius: var(--cp-radius-sm);
+  padding: 10px 12px;
+  font-size: 11.5px;
+  color: var(--cp-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.formatGuideCode {
+  margin: 0;
+  padding: 7px 9px;
+  background-color: var(--cp-bg-well);
+  border-radius: 4px;
+  font-family: var(--cp-font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--cp-text-primary);
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .formGroup {

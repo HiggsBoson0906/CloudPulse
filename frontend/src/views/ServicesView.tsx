@@ -11,10 +11,13 @@ import {
   Copy,
   Check,
   AlertOctagon,
+  ClipboardPaste,
+  HelpCircle,
 } from 'lucide-react';
 import type { CreateServiceInput, HealthCheckResult, ServiceEnvironment, ServiceRecord } from '../types';
 import { getCheckError } from '../types';
 import { FleetTopologyGraphic } from '../components/common/TelemetryGraphics';
+import { parseServiceText } from '../utils/service-parser';
 import styles from './ServicesView.module.css';
 
 interface ServicesViewProps {
@@ -54,6 +57,31 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   const [checkInterval, setCheckInterval] = useState(60);
   const [timeoutMs, setTimeoutMs] = useState(5000);
   const [isEnabled, setIsEnabled] = useState(true);
+  const [quickPasteText, setQuickPasteText] = useState('');
+  const [pasteMatchedFields, setPasteMatchedFields] = useState<string[]>([]);
+  const [showFormatGuide, setShowFormatGuide] = useState(false);
+
+  const SAMPLE_PASTE_TEXT = [
+    'name: Cloudflare Edge Trace',
+    'url: https://cloudflare.com/cdn-cgi/trace',
+    'env: production',
+    'interval: 15',
+    'timeout: 5000',
+    'enabled: true',
+  ].join('\n');
+
+  function applyQuickPaste(rawText: string) {
+    setQuickPasteText(rawText);
+    const parsed = parseServiceText(rawText);
+    setPasteMatchedFields(parsed.matchedFields);
+    if (parsed.name !== undefined) setName(parsed.name);
+    if (parsed.baseUrl !== undefined) setBaseUrl(parsed.baseUrl);
+    if (parsed.healthCheckPath !== undefined) setHealthCheckPath(parsed.healthCheckPath);
+    if (parsed.environment !== undefined) setEnvironment(parsed.environment);
+    if (parsed.checkIntervalSeconds !== undefined) setCheckInterval(parsed.checkIntervalSeconds);
+    if (parsed.timeoutMs !== undefined) setTimeoutMs(parsed.timeoutMs);
+    if (parsed.isEnabled !== undefined) setIsEnabled(parsed.isEnabled);
+  }
 
   function openCreateDrawer() {
     setEditingService(null);
@@ -64,6 +92,9 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     setCheckInterval(60);
     setTimeoutMs(5000);
     setIsEnabled(true);
+    setQuickPasteText('');
+    setPasteMatchedFields([]);
+    setShowFormatGuide(false);
     setFormError(null);
     setIsDrawerOpen(true);
   }
@@ -77,6 +108,9 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     setCheckInterval(svc.checkIntervalSeconds);
     setTimeoutMs(svc.timeoutMs);
     setIsEnabled(svc.isEnabled);
+    setQuickPasteText('');
+    setPasteMatchedFields([]);
+    setShowFormatGuide(false);
     setFormError(null);
     setIsDrawerOpen(true);
   }
@@ -84,6 +118,9 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   function closeDrawer() {
     setIsDrawerOpen(false);
     setEditingService(null);
+    setQuickPasteText('');
+    setPasteMatchedFields([]);
+    setShowFormatGuide(false);
     setFormError(null);
   }
 
@@ -514,6 +551,89 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
               <div className={styles.drawerBody}>
                 {formError && (
                   <div className={styles.errorBanner}>{formError}</div>
+                )}
+
+                {!editingService && (
+                  <div className={styles.quickPasteCard}>
+                    <div className={styles.quickPasteHeader}>
+                      <span className={styles.quickPasteTitle}>
+                        <ClipboardPaste size={14} className={styles.quickPasteTitleIcon} />
+                        <span>Quick Paste Autofill</span>
+                      </span>
+                      <div className={styles.quickPasteActions}>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => applyQuickPaste(SAMPLE_PASTE_TEXT)}
+                          title="Insert an example template and autofill fields"
+                        >
+                          Fill Example
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => setShowFormatGuide((prev) => !prev)}
+                          aria-expanded={showFormatGuide}
+                        >
+                          <HelpCircle size={12} />
+                          <span>{showFormatGuide ? 'Hide Format' : 'Expected Format'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <textarea
+                      className={styles.quickPasteTextarea}
+                      value={quickPasteText}
+                      onChange={(e) => applyQuickPaste(e.target.value)}
+                      placeholder={`Paste URL, key:value lines, JSON, or pipe row:\nname: Cloudflare Edge Trace\nurl: https://cloudflare.com/cdn-cgi/trace\nenv: production`}
+                      aria-label="Paste service configuration text to autofill form"
+                    />
+
+                    <div className={styles.quickPasteFooter}>
+                      {pasteMatchedFields.length > 0 ? (
+                        <span className={styles.quickPasteMatched}>
+                          <Check size={12} />
+                          Autofilled: {pasteMatchedFields.join(', ')}
+                        </span>
+                      ) : (
+                        <span className={styles.quickPasteHint}>
+                          Supports key:value lines, plain URLs, JSON, cURL, or pipe rows.
+                        </span>
+                      )}
+                      {quickPasteText && (
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => {
+                            setQuickPasteText('');
+                            setPasteMatchedFields([]);
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    {showFormatGuide && (
+                      <div className={styles.formatGuideBox}>
+                        <strong>Accepted formats (paste any one):</strong>
+                        <pre className={styles.formatGuideCode}>
+{`1) Key-Value lines:
+name: Open-Meteo Weather
+url: https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.20&current_weather=true
+env: production
+interval: 30
+timeout: 5000
+enabled: true
+
+2) Pipe / Markdown table row:
+Cat Facts API | https://catfact.ninja | /fact | staging | 30 | 5000
+
+3) Single URL or JSON object`}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 <div className={styles.formGroup}>
