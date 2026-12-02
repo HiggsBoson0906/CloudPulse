@@ -8,35 +8,6 @@ import {
 } from '../../utils/timezone';
 import styles from './Header.module.css';
 
-/** Cloud-loop SVG logo matching the reference design */
-function CloudLoopLogo({ size = 20 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <path
-        d="M6.5 19C4.01 19 2 16.99 2 14.5C2 12.29 3.61 10.45 5.74 10.07C5.72 9.88 5.71 9.69 5.71 9.5C5.71 6.46 8.17 4 11.21 4C13.58 4 15.62 5.47 16.5 7.55C16.73 7.52 16.96 7.5 17.2 7.5C19.85 7.5 22 9.65 22 12.3C22 14.61 20.38 16.56 18.2 17.07"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M9 16C9 16 8 14.5 9.5 13.5C11 12.5 13 13.5 13 15C13 16.5 15 17.5 16.5 16.5C18 15.5 17 14 17 14"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 interface HeaderProps {
   autoRefreshInterval: number;
   onIntervalChange: (interval: number) => void;
@@ -166,11 +137,36 @@ export const Header: React.FC<HeaderProps> = ({
             <Menu size={18} />
           </button>
         )}
-        <div className={styles.brand}>
-          <span className={styles.brandLogoWrap}>
-            <CloudLoopLogo size={18} />
+        <div className={styles.brand} aria-label="CloudPulse">
+          <span className={styles.wordmarkText}>
+            <span className={styles.wordmarkGlowChar}>C</span>
+            <span>loud</span>
+            <span className={styles.wordmarkGlowChar}>P</span>
+            <span>ulse</span>
           </span>
-          <span>CloudPulse</span>
+          <svg
+            className={styles.wordmarkCloudPulseLine}
+            viewBox="0 0 112 8"
+            fill="none"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="cpWordmarkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#10B981" stopOpacity="0.25" />
+                <stop offset="45%" stopColor="#34D399" stopOpacity="0.95" />
+                <stop offset="78%" stopColor="#10B981" stopOpacity="0.85" />
+                <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.25" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M1 6 H28 Q34 1.5 41 4 Q48 0.5 55 4.2 Q61 2 66 5.5 L72 5.5 L75 1.5 L79 7 L82.5 5.5 H111"
+              stroke="url(#cpWordmarkGrad)"
+              strokeWidth="1.45"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
         </div>
 
         <div

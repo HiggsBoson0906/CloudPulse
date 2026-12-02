@@ -18,8 +18,13 @@ export async function getServiceMetrics(
 
 export async function getRecentServiceChecks(
   serviceId: string,
-  limit = 50
+  limit = 50,
+  window?: MetricWindow
 ): Promise<HealthCheckResult[]> {
+  if (window) {
+    const windowMinutes = window === "15m" ? 15 : window === "1h" ? 60 : 1440;
+    return checksRepo.getRecentChecksByWindow(serviceId, windowMinutes, limit);
+  }
   return checksRepo.getRecentChecks(serviceId, limit);
 }
 

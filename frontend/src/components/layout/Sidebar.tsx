@@ -48,14 +48,14 @@ function CloudLoopLogo({ size = 24 }: { size?: number }) {
       <path
         d="M6.5 19C4.01 19 2 16.99 2 14.5C2 12.29 3.61 10.45 5.74 10.07C5.72 9.88 5.71 9.69 5.71 9.5C5.71 6.46 8.17 4 11.21 4C13.58 4 15.62 5.47 16.5 7.55C16.73 7.52 16.96 7.5 17.2 7.5C19.85 7.5 22 9.65 22 12.3C22 14.61 20.38 16.56 18.2 17.07"
         stroke="currentColor"
-        strokeWidth="2"
+        strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
         d="M9 16C9 16 8 14.5 9.5 13.5C11 12.5 13 13.5 13 15C13 16.5 15 17.5 16.5 16.5C18 15.5 17 14 17 14"
         stroke="currentColor"
-        strokeWidth="1.9"
+        strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -140,11 +140,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <span className={styles.activePill} aria-hidden="true" />
             <div className={styles.brandSquircle}>
-              <CloudLoopLogo size={22} />
+              <CloudLoopLogo size={27} />
             </div>
             {isExpanded && (
               <div className={styles.brandLabelGroup}>
-                <span className={styles.brandTitle}>CloudPulse</span>
+                <span className={styles.brandTitle}>
+                  <span style={{ color: 'var(--cp-status-up)' }}>C</span>loud
+                  <span style={{ color: 'var(--cp-status-up)' }}>P</span>ulse
+                </span>
                 <span className={styles.brandSubtitle}>Observability</span>
               </div>
             )}

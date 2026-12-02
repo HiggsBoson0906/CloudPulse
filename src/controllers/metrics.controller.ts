@@ -57,10 +57,19 @@ export async function getServiceChecksHandler(req: Request, res: Response): Prom
       return;
     }
 
-    const limitParam = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
-    const limit = Math.min(Math.max(1, isNaN(limitParam) ? 50 : limitParam), 200);
+    const rawWindow = typeof req.query.window === "string" ? (req.query.window as MetricWindow) : undefined;
+    if (rawWindow !== undefined && !VALID_WINDOWS.includes(rawWindow)) {
+      res.status(400).json({
+        error: `Invalid window '${rawWindow}'. Must be one of: ${VALID_WINDOWS.join(", ")}`,
+      });
+      return;
+    }
 
-    const checks = await getRecentServiceChecks(id, limit);
+    const defaultLimit = rawWindow ? 140 : 50;
+    const limitParam = req.query.limit ? parseInt(req.query.limit as string, 10) : defaultLimit;
+    const limit = Math.min(Math.max(1, isNaN(limitParam) ? defaultLimit : limitParam), 250);
+
+    const checks = await getRecentServiceChecks(id, limit, rawWindow);
     res.status(200).json(checks);
   } catch (error: unknown) {
     console.error("[Controller] getServiceChecksHandler failed:", error);

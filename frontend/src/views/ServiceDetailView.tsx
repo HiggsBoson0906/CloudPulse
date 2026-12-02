@@ -38,6 +38,7 @@ export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
   const [selectedWindow, setSelectedWindow] = useState<MetricWindow>('15m');
   const [metrics, setMetrics] = useState<ServiceMetrics | null>(null);
   const [checks, setChecks] = useState<HealthCheckResult[]>([]);
+  const [fetchedAtMs, setFetchedAtMs] = useState<number>(() => Date.now());
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -45,13 +46,26 @@ export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
     async function load() {
       setIsLoading(true);
       try {
+        const nowMs = Date.now();
+        const windowMs =
+          selectedWindow === '15m'
+            ? 15 * 60_000
+            : selectedWindow === '1h'
+            ? 60 * 60_000
+            : 24 * 60 * 60_000;
+        const cutoffMs = nowMs - windowMs;
+
         const [metricsData, checksData] = await Promise.all([
           api.getServiceMetrics(serviceId, selectedWindow).catch(() => null),
-          api.getServiceChecks(serviceId, 50).catch(() => []),
+          api.getServiceChecks(serviceId, { limit: 140, window: selectedWindow }).catch(() => []),
         ]);
         if (!ignore) {
+          const windowedChecks = Array.isArray(checksData)
+            ? checksData.filter((c) => new Date(c.checkTimestamp).getTime() >= cutoffMs)
+            : [];
           setMetrics(metricsData);
-          setChecks(checksData);
+          setChecks(windowedChecks);
+          setFetchedAtMs(nowMs);
         }
       } catch (err: unknown) {
         console.error('Failed to fetch service detail telemetry:', err);
@@ -251,7 +265,7 @@ export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
           <div>
             <h2 className={styles.chartTitle}>Recent Probe Response Times</h2>
             <p className={styles.chartSubtitle}>
-              Trailing 50 health checks recorded for {service.name}
+              Probe measurements recorded across the trailing {selectedWindow} window for {service.name}
             </p>
           </div>
           <span className={styles.chartTargetTag}>
@@ -259,7 +273,12 @@ export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
           </span>
         </div>
 
-        <LatencyChart checks={checks} timezone={timezone} />
+        <LatencyChart
+          checks={checks}
+          timezone={timezone}
+          window={selectedWindow}
+          windowEndMs={fetchedAtMs}
+        />
       </section>
 
       {/* Chronological Probe History Table */}
@@ -272,7 +291,7 @@ export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
             </p>
           </div>
           <span className={styles.sampleCountTag}>
-            Showing {checks.length} recent executions
+            Showing {checks.length} executions ({selectedWindow} window)
           </span>
         </div>
 

@@ -270,8 +270,20 @@ export const api = {
     return handleResponse<ServiceMetrics>(res);
   },
 
-  async getServiceChecks(id: string, limit = 50): Promise<HealthCheckResult[]> {
-    const res = await authFetch(`/services/${encodeURIComponent(id)}/checks?limit=${limit}`);
+  async getServiceChecks(
+    id: string,
+    limitOrOptions: number | { limit?: number; window?: MetricWindow } = 50
+  ): Promise<HealthCheckResult[]> {
+    const params = new URLSearchParams();
+    if (typeof limitOrOptions === 'number') {
+      params.set('limit', String(limitOrOptions));
+    } else {
+      params.set('limit', String(limitOrOptions.limit ?? 140));
+      if (limitOrOptions.window) {
+        params.set('window', limitOrOptions.window);
+      }
+    }
+    const res = await authFetch(`/services/${encodeURIComponent(id)}/checks?${params.toString()}`);
     return handleResponse<HealthCheckResult[]>(res);
   },
 

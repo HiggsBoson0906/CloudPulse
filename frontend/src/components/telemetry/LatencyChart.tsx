@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { getCheckError, getCheckLatency, type HealthCheckResult } from '../../types';
+import { getCheckError, getCheckLatency, type HealthCheckResult, type MetricWindow } from '../../types';
 import {
   formatDateTimeInTz,
   formatTimeInTz,
@@ -12,16 +12,19 @@ interface LatencyChartProps {
   checks: HealthCheckResult[];
   compact?: boolean;
   timezone?: TimezoneId;
+  window?: MetricWindow;
+  windowEndMs?: number;
 }
 
-function formatAxisTime(iso: string, tzId: TimezoneId): string {
+function formatAxisTime(iso: string, tzId: TimezoneId, includeDate = false): string {
   try {
     const opt = getTimezoneOption(tzId);
     return new Intl.DateTimeFormat('en-GB', {
       timeZone: opt.iana,
+      ...(includeDate ? { day: '2-digit', month: 'short' } : {}),
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit',
+      ...(includeDate ? {} : { second: '2-digit' }),
       hour12: false,
     }).format(new Date(iso));
   } catch {
@@ -33,6 +36,8 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({
   checks,
   compact = false,
   timezone = 'IST',
+  window,
+  windowEndMs,
 }) => {
   const [hoveredCheck, setHoveredCheck] = useState<HealthCheckResult | null>(null);
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
@@ -60,7 +65,9 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({
       >
         <FleetTopologyGraphic size={compact ? 52 : 62} />
         <span style={{ color: 'var(--cp-text-secondary)', fontWeight: 500 }}>
-          No probe telemetry recorded for this service yet.
+          {window
+            ? `No probe telemetry recorded in the ${window} window yet.`
+            : 'No probe telemetry recorded for this service yet.'}
         </span>
         <span style={{ fontSize: '11px', color: 'var(--cp-text-muted)', maxWidth: '340px' }}>
           Historical data points will populate automatically as health check probes execute.
@@ -144,9 +151,20 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({
   const graphHeight = height - padding.top - padding.bottom;
   const bottomY = padding.top + graphHeight;
 
+  const spanMs =
+    window === '15m' ? 15 * 60_000 : window === '1h' ? 60 * 60_000 : 24 * 60 * 60_000;
+  const latestCheckMs = new Date(chronological[chronological.length - 1].checkTimestamp).getTime();
+  const useWindowAxis = Boolean(window && windowEndMs);
+  const axisEndMs = useWindowAxis ? Math.max(windowEndMs!, latestCheckMs) : latestCheckMs;
+  const axisStartMs = axisEndMs - spanMs;
+
   const points = chronological.map((c, i) => {
     const lat = getCheckLatency(c) ?? 0;
-    const x = padding.left + (i / Math.max(chronological.length - 1, 1)) * graphWidth;
+    const tMs = new Date(c.checkTimestamp).getTime();
+    const ratio = useWindowAxis
+      ? Math.min(1, Math.max(0, (tMs - axisStartMs) / spanMs))
+      : i / Math.max(chronological.length - 1, 1);
+    const x = padding.left + ratio * graphWidth;
     const y = padding.top + graphHeight - (lat / yMax) * graphHeight;
     return { x, y, check: c };
   });
@@ -161,21 +179,52 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({
   const avgY = padding.top + graphHeight - (avgLatency / yMax) * graphHeight;
 
   // Real timestamp ticks along X-axis
-  const xTicks = [
-    { x: points[0].x, time: formatAxisTime(chronological[0].checkTimestamp, timezone), anchor: 'start' as const },
-    {
-      x: points[Math.floor((points.length - 1) / 2)].x,
-      time: formatAxisTime(chronological[Math.floor((chronological.length - 1) / 2)].checkTimestamp, timezone),
-      anchor: 'middle' as const,
-    },
-    {
-      x: points[points.length - 1].x,
-      time: formatAxisTime(chronological[chronological.length - 1].checkTimestamp, timezone),
-      anchor: 'end' as const,
-    },
-  ];
+  const includeDateOnTicks = window === '24h';
+  const xTicks = useWindowAxis
+    ? [
+        {
+          x: padding.left,
+          time: formatAxisTime(new Date(axisStartMs).toISOString(), timezone, includeDateOnTicks),
+          anchor: 'start' as const,
+        },
+        {
+          x: padding.left + graphWidth / 2,
+          time: formatAxisTime(
+            new Date(axisStartMs + spanMs / 2).toISOString(),
+            timezone,
+            includeDateOnTicks
+          ),
+          anchor: 'middle' as const,
+        },
+        {
+          x: padding.left + graphWidth,
+          time: formatAxisTime(new Date(axisEndMs).toISOString(), timezone, includeDateOnTicks),
+          anchor: 'end' as const,
+        },
+      ]
+    : [
+        {
+          x: points[0].x,
+          time: formatAxisTime(chronological[0].checkTimestamp, timezone),
+          anchor: 'start' as const,
+        },
+        {
+          x: points[Math.floor((points.length - 1) / 2)].x,
+          time: formatAxisTime(
+            chronological[Math.floor((chronological.length - 1) / 2)].checkTimestamp,
+            timezone
+          ),
+          anchor: 'middle' as const,
+        },
+        {
+          x: points[points.length - 1].x,
+          time: formatAxisTime(chronological[chronological.length - 1].checkTimestamp, timezone),
+          anchor: 'end' as const,
+        },
+      ];
 
   const yTicks = compact ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+  const defaultPointRadius = points.length > 75 ? 2 : compact ? 2.75 : 3.25;
 
   return (
     <div style={{ position: 'relative', width: '100%', overflow: 'hidden' }}>
@@ -205,7 +254,7 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({
               fontWeight: 600,
             }}
           >
-            Window Telemetry:
+            {window ? `${window} Window Telemetry:` : 'Window Telemetry:'}
           </span>
         )}
         <span>
@@ -348,7 +397,7 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({
             key={idx}
             cx={p.x}
             cy={p.y}
-            r={p.check === hoveredCheck ? (compact ? 5 : 6) : idx === points.length - 1 ? 4 : compact ? 2.75 : 3.25}
+            r={p.check === hoveredCheck ? (compact ? 5 : 6) : idx === points.length - 1 ? 4 : defaultPointRadius}
             fill={p.check.isSuccess ? 'var(--cp-status-up)' : 'var(--cp-status-down)'}
             stroke="var(--cp-bg-surface)"
             strokeWidth="1.5"

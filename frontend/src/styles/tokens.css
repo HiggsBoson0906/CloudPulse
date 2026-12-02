@@ -96,7 +96,7 @@
   --cp-text-kpi: clamp(32px, 3vw, 40px);
 
   /* Operational Dimensions */
-  --cp-header-height: 58px;
+  --cp-header-height: 72px;
   --cp-rail-width: 68px;
   --cp-rail-expanded-width: 240px;
   --cp-row-height: 48px;
