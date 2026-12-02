@@ -3,17 +3,19 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  ShieldCheck,
   Server,
   Hash,
   Search,
 } from 'lucide-react';
 import type { Incident, IncidentStatus, ServiceRecord } from '../types';
+import { RadarNominalGraphic } from '../components/common/TelemetryGraphics';
+import { formatDateTimeInTz, type TimezoneId } from '../utils/timezone';
 import styles from './IncidentsView.module.css';
 
 interface IncidentsViewProps {
   incidents: Incident[];
   services?: ServiceRecord[];
+  timezone?: TimezoneId;
   onAcknowledge: (id: string) => Promise<void>;
   onResolve: (id: string) => Promise<void>;
   isLoading: boolean;
@@ -22,6 +24,7 @@ interface IncidentsViewProps {
 export const IncidentsView: React.FC<IncidentsViewProps> = ({
   incidents,
   services = [],
+  timezone = 'IST',
   onAcknowledge,
   onResolve,
   isLoading,
@@ -179,7 +182,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
           ))
         ) : filteredIncidents.length === 0 ? (
           <div className={styles.emptyState}>
-            <ShieldCheck size={36} className={styles.emptyIcon} />
+            <RadarNominalGraphic size={72} tone="up" />
             <span className={styles.emptyTitle}>
               {selectedStatus === 'all'
                 ? 'Zero Incident Records Found'
@@ -282,20 +285,20 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                 <div className={styles.timelineRow}>
                   <div className={styles.timelineItem}>
                     <Clock size={13} />
-                    <span>Triggered: {new Date(inc.openedAt).toLocaleString()}</span>
+                    <span>Triggered: {formatDateTimeInTz(inc.openedAt, timezone)}</span>
                   </div>
 
                   {inc.acknowledgedAt && (
                     <div className={styles.timelineItem}>
                       <Check size={13} style={{ color: 'var(--cp-incident-ack)' }} />
-                      <span>Acknowledged: {new Date(inc.acknowledgedAt).toLocaleString()}</span>
+                      <span>Acknowledged: {formatDateTimeInTz(inc.acknowledgedAt, timezone)}</span>
                     </div>
                   )}
 
                   {inc.resolvedAt && (
                     <div className={styles.timelineItem}>
                       <CheckCircle2 size={13} style={{ color: 'var(--cp-status-up)' }} />
-                      <span>Resolved: {new Date(inc.resolvedAt).toLocaleString()}</span>
+                      <span>Resolved: {formatDateTimeInTz(inc.resolvedAt, timezone)}</span>
                     </div>
                   )}
 

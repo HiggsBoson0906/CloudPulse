@@ -7,13 +7,22 @@ import {
   ArrowUpDown,
   Search,
   Activity,
-  ShieldCheck,
   ExternalLink,
+  Server,
+  AlertTriangle,
+  AlertOctagon,
+  BellRing,
 } from 'lucide-react';
 import type { Alert, DashboardSummary, HealthCheckResult, Incident, ServiceRecord } from '../types';
 import { getCheckLatency, getCheckError } from '../types';
 import { api } from '../api/client';
 import { LatencyChart } from '../components/telemetry/LatencyChart';
+import {
+  AvailabilityRingSvg,
+  FleetTopologyGraphic,
+  RadarNominalGraphic,
+} from '../components/common/TelemetryGraphics';
+import { formatDateTimeInTz, formatTimeInTz, type TimezoneId } from '../utils/timezone';
 import styles from './OverviewView.module.css';
 
 interface OverviewViewProps {
@@ -28,6 +37,9 @@ interface OverviewViewProps {
   isLoading: boolean;
   lastRefreshedAt?: Date | null;
   isRefreshing?: boolean;
+  timezone?: TimezoneId;
+  workspaceName?: string | null;
+  isPublicDemo?: boolean;
 }
 
 interface ServiceHealthStatus {
@@ -91,6 +103,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   isLoading,
   lastRefreshedAt,
   isRefreshing = false,
+  timezone = 'IST',
+  workspaceName,
+  isPublicDemo = true,
 }) => {
   const [sortKey, setSortKey] = useState<SortKey>('status');
   const [sortAsc, setSortAsc] = useState(true);
@@ -104,6 +119,34 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   );
   const firingAlerts = useMemo(() => alerts.filter((alt) => alt.status === 'firing'), [alerts]);
   const enabledServices = useMemo(() => services.filter((s) => s.isEnabled), [services]);
+
+  const fleetBreakdown = useMemo(() => {
+    let up = 0;
+    let degraded = 0;
+    let down = 0;
+    let pausedOrPending = 0;
+
+    for (const svc of services) {
+      const h = computeServiceHealth(svc, incidents, alerts, latestChecks[svc.id]);
+      if (h.status === 'up') up += 1;
+      else if (h.status === 'degraded') degraded += 1;
+      else if (h.status === 'down') down += 1;
+      else pausedOrPending += 1;
+    }
+
+    const total = Math.max(services.length, 1);
+    return {
+      up,
+      degraded,
+      down,
+      pausedOrPending,
+      totalServices: services.length,
+      upPct: (up / total) * 100,
+      degradedPct: (degraded / total) * 100,
+      downPct: (down / total) * 100,
+      pausedPct: (pausedOrPending / total) * 100,
+    };
+  }, [services, incidents, alerts, latestChecks]);
 
   const healthyCount = summary?.healthyServices ?? 0;
   const failingCount = Math.max(
@@ -240,52 +283,157 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }
 
   // Stat cards definition with high visual hierarchy
-  const statCards = [
+  const statCards: Array<{
+    label: string;
+    value: string | number;
+    sublabel: string;
+    statusClass: string;
+    icon: React.ReactNode;
+    iconToneClass: string;
+    showAvailabilityRing?: boolean;
+  }> = [
     {
       label: 'Total Monitored',
       value: summary?.totalServices ?? services.length,
       sublabel: `${enabledServices.length} active / ${services.length - enabledServices.length} paused`,
       statusClass: '',
+      icon: <Server size={15} />,
+      iconToneClass: '',
     },
     {
       label: 'Platform Availability',
       value: availability !== null && availability !== undefined ? `${availability.toFixed(2)}%` : 'N/A',
       sublabel: 'Aggregated SLA window',
-      statusClass: typeof availability === 'number' && availability < 99 ? styles.cardWarning : '',
+      statusClass: typeof availability === 'number' && availability < 99 ? styles.cardWarning : styles.cardUp,
+      icon: <Activity size={15} />,
+      iconToneClass: typeof availability === 'number' && availability < 99 ? styles.statIconWarn : styles.statIconUp,
+      showAvailabilityRing: true,
     },
     {
       label: 'Healthy Services',
       value: healthyCount,
       sublabel: 'Probes returning HTTP 2xx',
       statusClass: styles.cardUp,
+      icon: <CheckCircle2 size={15} />,
+      iconToneClass: styles.statIconUp,
     },
     {
       label: 'Failing Probes',
       value: failingCount,
       sublabel: failingCount > 0 ? 'Requires immediate triage' : 'Zero probe failures',
       statusClass: failingCount > 0 ? styles.cardDown : '',
+      icon: <AlertTriangle size={15} />,
+      iconToneClass: failingCount > 0 ? styles.statIconDown : '',
     },
     {
       label: 'Active Incidents',
       value: summary?.activeIncidentsCount ?? activeIncidents.length,
       sublabel: activeIncidents.length > 0 ? 'Triggered operational events' : 'Nominal state',
       statusClass: activeIncidents.length > 0 ? styles.cardIncident : '',
+      icon: <AlertOctagon size={15} />,
+      iconToneClass: activeIncidents.length > 0 ? styles.statIconDown : styles.statIconUp,
     },
     {
       label: 'Firing Alerts',
       value: summary?.activeAlertsCount ?? firingAlerts.length,
       sublabel: firingAlerts.length > 0 ? 'Threshold evaluations tripped' : 'Within baseline limits',
       statusClass: firingAlerts.length > 0 ? styles.cardDegraded : '',
+      icon: <BellRing size={15} />,
+      iconToneClass: firingAlerts.length > 0 ? styles.statIconWarn : '',
     },
   ];
 
+  const fleetStatusHeadline =
+    services.length === 0
+      ? 'Awaiting Endpoint Registration'
+      : fleetBreakdown.down > 0 || activeIncidents.length > 0
+      ? 'Service Disruption Detected'
+      : fleetBreakdown.degraded > 0 || firingAlerts.length > 0
+      ? 'Degraded Telemetry Baselines'
+      : 'All Systems Operational';
+
+  const workspaceAccentTone =
+    fleetBreakdown.down > 0 || activeIncidents.length > 0
+      ? styles.workspaceAccentAlert
+      : fleetBreakdown.degraded > 0 || firingAlerts.length > 0
+      ? styles.workspaceAccentWarn
+      : '';
+
   return (
     <div className={styles.overviewContainer}>
+      {/* FLEET HEALTH SUMMARY BANNER */}
+      <section className={styles.fleetBanner} aria-label="Fleet Health Overview">
+        <div className={styles.fleetBannerLeft}>
+          <div className={styles.fleetContextRow}>
+            <span className={`${styles.workspaceAccentRule} ${workspaceAccentTone}`}>
+              {workspaceName ? workspaceName : isPublicDemo ? 'Public Demo Fleet' : 'Active Workspace'}
+            </span>
+          </div>
+          <div className={styles.fleetHeadlineRow}>
+            <h1 className={styles.fleetHeadline}>{fleetStatusHeadline}</h1>
+            <span className={styles.fleetMeta}>
+              {enabledServices.length} active {enabledServices.length === 1 ? 'endpoint' : 'endpoints'}
+              {lastRefreshedAt ? ` · Synced ${formatTimeInTz(lastRefreshedAt, timezone)}` : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className={styles.fleetBannerRight}>
+          <div className={styles.fleetBarHeader}>
+            <span>Fleet Health Distribution</span>
+            <span className={styles.fleetBarRatio}>
+              {fleetBreakdown.up}/{fleetBreakdown.totalServices} nominal
+            </span>
+          </div>
+          <div className={styles.fleetBarTrack} role="img" aria-label="Proportional fleet health distribution bar">
+            {fleetBreakdown.up > 0 && (
+              <div className={`${styles.fleetSeg} ${styles.fleetSegUp}`} style={{ width: `${fleetBreakdown.upPct}%` }} />
+            )}
+            {fleetBreakdown.degraded > 0 && (
+              <div
+                className={`${styles.fleetSeg} ${styles.fleetSegDegraded}`}
+                style={{ width: `${fleetBreakdown.degradedPct}%` }}
+              />
+            )}
+            {fleetBreakdown.down > 0 && (
+              <div className={`${styles.fleetSeg} ${styles.fleetSegDown}`} style={{ width: `${fleetBreakdown.downPct}%` }} />
+            )}
+            {fleetBreakdown.pausedOrPending > 0 && (
+              <div
+                className={`${styles.fleetSeg} ${styles.fleetSegPaused}`}
+                style={{ width: `${fleetBreakdown.pausedPct}%` }}
+              />
+            )}
+          </div>
+          <div className={styles.fleetLegendRow}>
+            <span className={styles.fleetLegendItem}>
+              <span className={styles.legendSwatch} style={{ backgroundColor: 'var(--cp-status-up)' }} />
+              {fleetBreakdown.up} up
+            </span>
+            <span className={styles.fleetLegendItem}>
+              <span className={styles.legendSwatch} style={{ backgroundColor: 'var(--cp-status-degraded)' }} />
+              {fleetBreakdown.degraded} degraded
+            </span>
+            <span className={styles.fleetLegendItem}>
+              <span className={styles.legendSwatch} style={{ backgroundColor: 'var(--cp-status-down)' }} />
+              {fleetBreakdown.down} failing
+            </span>
+            <span className={styles.fleetLegendItem}>
+              <span className={styles.legendSwatch} style={{ backgroundColor: 'var(--cp-border-strong)' }} />
+              {fleetBreakdown.pausedOrPending} paused
+            </span>
+          </div>
+        </div>
+      </section>
+
       {/* KPI STAT CARDS (Fluid 6-card grid) */}
       <section className={styles.statsGrid} aria-label="Platform Telemetry Metrics">
         {statCards.map((card) => (
           <div key={card.label} className={`${styles.statCard} ${card.statusClass}`}>
-            <span className={styles.statLabel}>{card.label}</span>
+            <div className={styles.statHeaderRow}>
+              <span className={styles.statLabel}>{card.label}</span>
+              <span className={`${styles.statIconBadge} ${card.iconToneClass}`}>{card.icon}</span>
+            </div>
             <div className={styles.statValueRow}>
               <span className={styles.statValue}>
                 {isLoading ? (
@@ -294,6 +442,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   card.value
                 )}
               </span>
+              {card.showAvailabilityRing && !isLoading && (
+                <AvailabilityRingSvg percent={availability} size={42} />
+              )}
             </div>
             <span className={styles.statSublabel}>{card.sublabel}</span>
           </div>
@@ -309,7 +460,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <h2 className={styles.panelTitle}>Service Health Matrix</h2>
               <span className={styles.panelSubtitle}>
                 {filteredServices.length} of {services.length} services
-                {lastRefreshedAt && ` · Synced ${lastRefreshedAt.toLocaleTimeString()}`}
+                {lastRefreshedAt && ` · Synced ${formatTimeInTz(lastRefreshedAt, timezone)}`}
               </span>
             </div>
 
@@ -391,7 +542,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <tr>
                     <td colSpan={5} className={styles.emptyState}>
                       <div className={styles.emptyContent}>
-                        <Activity size={24} style={{ color: 'var(--cp-text-muted)' }} />
+                        <FleetTopologyGraphic size={64} />
                         <span>
                           {searchFilter ? 'No services match the active filter.' : 'No monitored services registered yet.'}
                         </span>
@@ -458,17 +609,46 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         </td>
                         <td className={`${styles.td} ${styles.tdMono}`}>
                           {typeof health.latencyMs === 'number' && !isNaN(health.latencyMs) && health.latencyMs >= 0 ? (
-                            <span
-                              className={
-                                health.latencyMs > 300
-                                  ? styles.latencyHigh
-                                  : health.latencyMs > 100
-                                  ? styles.latencyMed
-                                  : styles.latencyNormal
-                              }
-                            >
-                              {health.latencyMs}ms
-                            </span>
+                            <div className={styles.latencyCell}>
+                              <span
+                                className={
+                                  health.latencyMs > 300
+                                    ? styles.latencyHigh
+                                    : health.latencyMs > 100
+                                    ? styles.latencyMed
+                                    : styles.latencyNormal
+                                }
+                              >
+                                {health.latencyMs}ms
+                              </span>
+                              <span className={styles.latencyBars} aria-hidden="true">
+                                {[5, 7, 9, 12].map((barH, idx) => {
+                                  const activeBars =
+                                    health.latencyMs! > 300
+                                      ? 1
+                                      : health.latencyMs! > 180
+                                      ? 2
+                                      : health.latencyMs! > 80
+                                      ? 3
+                                      : 4;
+                                  const isLit = idx < activeBars;
+                                  const litClass = !isLit
+                                    ? ''
+                                    : health.latencyMs! > 300
+                                    ? styles.latencyBarActiveHigh
+                                    : health.latencyMs! > 100
+                                    ? styles.latencyBarActiveMed
+                                    : styles.latencyBarActiveUp;
+                                  return (
+                                    <span
+                                      key={idx}
+                                      className={`${styles.latencyBar} ${litClass}`}
+                                      style={{ height: `${barH}px` }}
+                                    />
+                                  );
+                                })}
+                              </span>
+                            </div>
                           ) : (
                             <span className={styles.dash}>—</span>
                           )}
@@ -503,7 +683,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
             {activeIncidents.length === 0 ? (
               <div className={styles.emptyIncident}>
-                <ShieldCheck size={32} className={styles.nominalIcon} />
+                <RadarNominalGraphic size={72} tone="up" />
                 <span className={styles.emptyTitle}>Zero Active Incidents</span>
                 <span className={styles.emptySub}>
                   Monitored endpoints and services are operating within approved SLAs.
@@ -526,7 +706,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           {inc.status}
                         </span>
                         <span className={styles.incidentTime}>
-                          {new Date(inc.openedAt).toLocaleTimeString()}
+                          {formatTimeInTz(inc.openedAt, timezone)}
                         </span>
                       </div>
 
@@ -546,12 +726,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <div className={styles.milestoneTimeline}>
                         <div className={styles.milestonePoint}>
                           <span className={styles.milestoneDotOpen} />
-                          <span>Triggered: {new Date(inc.openedAt).toLocaleString()}</span>
+                          <span>Triggered: {formatDateTimeInTz(inc.openedAt, timezone)}</span>
                         </div>
                         {inc.acknowledgedAt && (
                           <div className={styles.milestonePoint}>
                             <span className={styles.milestoneDotAck} />
-                            <span>Acknowledged: {new Date(inc.acknowledgedAt).toLocaleString()}</span>
+                            <span>Acknowledged: {formatDateTimeInTz(inc.acknowledgedAt, timezone)}</span>
                           </div>
                         )}
                       </div>
@@ -642,7 +822,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </div>
 
             <div className={styles.chartWrapper}>
-              <LatencyChart checks={displayedChecks} compact={true} />
+              <LatencyChart checks={displayedChecks} compact={true} timezone={timezone} />
             </div>
           </section>
         </aside>

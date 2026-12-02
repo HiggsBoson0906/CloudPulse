@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import {
-  AlertCircle,
   Plus,
   Trash2,
   X,
   BellRing,
-  CheckCircle2,
   Sliders,
 } from 'lucide-react';
 import type {
@@ -16,12 +14,15 @@ import type {
   CreateAlertRuleInput,
   ServiceRecord,
 } from '../types';
+import { RadarNominalGraphic } from '../components/common/TelemetryGraphics';
+import { formatTimeInTz, type TimezoneId } from '../utils/timezone';
 import styles from './AlertsView.module.css';
 
 interface AlertsViewProps {
   alerts: Alert[];
   rules: AlertRule[];
   services: ServiceRecord[];
+  timezone?: TimezoneId;
   onCreateRule: (input: CreateAlertRuleInput) => Promise<void>;
   onDeleteRule: (id: string) => Promise<void>;
   isLoading: boolean;
@@ -31,6 +32,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
   alerts,
   rules,
   services,
+  timezone = 'IST',
   onCreateRule,
   onDeleteRule,
   isLoading,
@@ -198,7 +200,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
         <div className={styles.feedBody}>
           {displayedAlerts.length === 0 ? (
             <div className={styles.nominalBanner}>
-              <CheckCircle2 size={22} className={styles.nominalIcon} />
+              <RadarNominalGraphic size={52} tone="up" />
               <div className={styles.nominalText}>
                 <strong>
                   {alertFilter === 'firing'
@@ -271,9 +273,9 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
                     </div>
 
                     <div className={styles.alertTimestamps}>
-                      <span>Triggered: {new Date(alert.triggeredAt).toLocaleTimeString()}</span>
+                      <span>Triggered: {formatTimeInTz(alert.triggeredAt, timezone)}</span>
                       {alert.resolvedAt && (
-                        <span>· Resolved: {new Date(alert.resolvedAt).toLocaleTimeString()}</span>
+                        <span>· Resolved: {formatTimeInTz(alert.resolvedAt, timezone)}</span>
                       )}
                     </div>
                   </article>
@@ -356,7 +358,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
                 <tr>
                   <td colSpan={7} className={styles.emptyTable}>
                     <div className={styles.emptyContainer}>
-                      <AlertCircle size={30} style={{ color: 'var(--cp-text-muted)' }} />
+                      <RadarNominalGraphic size={58} tone="neutral" />
                       <span className={styles.emptyTitle}>Zero Alert Rules Configured</span>
                       <span className={styles.emptySub}>
                         Create evaluation criteria to automatically trigger incidents when latency spikes or probe error rates exceed SLA limits.

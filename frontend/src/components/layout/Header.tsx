@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, Key, Lock, ShieldCheck, User, RefreshCw, Sun, Moon, Menu } from 'lucide-react';
 import type { AuthSession } from '../../types';
+import {
+  formatClockTime,
+  TIMEZONE_OPTIONS,
+  type TimezoneId,
+} from '../../utils/timezone';
 import styles from './Header.module.css';
 
 /** Cloud-loop SVG logo matching the reference design */
-function CloudLoopLogo({ size = 24 }: { size?: number }) {
+function CloudLoopLogo({ size = 20 }: { size?: number }) {
   return (
     <svg
       width={size}
@@ -14,7 +19,6 @@ function CloudLoopLogo({ size = 24 }: { size?: number }) {
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
-      {/* Cloud body */}
       <path
         d="M6.5 19C4.01 19 2 16.99 2 14.5C2 12.29 3.61 10.45 5.74 10.07C5.72 9.88 5.71 9.69 5.71 9.5C5.71 6.46 8.17 4 11.21 4C13.58 4 15.62 5.47 16.5 7.55C16.73 7.52 16.96 7.5 17.2 7.5C19.85 7.5 22 9.65 22 12.3C22 14.61 20.38 16.56 18.2 17.07"
         stroke="currentColor"
@@ -22,7 +26,6 @@ function CloudLoopLogo({ size = 24 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {/* Loop/infinity path inside cloud */}
       <path
         d="M9 16C9 16 8 14.5 9.5 13.5C11 12.5 13 13.5 13 15C13 16.5 15 17.5 16.5 16.5C18 15.5 17 14 17 14"
         stroke="currentColor"
@@ -35,12 +38,15 @@ function CloudLoopLogo({ size = 24 }: { size?: number }) {
 }
 
 interface HeaderProps {
-  autoRefreshInterval: number; // in seconds (0 = paused)
+  autoRefreshInterval: number;
   onIntervalChange: (interval: number) => void;
   onManualRefresh: () => void;
   isRefreshing: boolean;
   hasApiKey: boolean;
   authSession?: AuthSession | null;
+  timezone: TimezoneId;
+  onTimezoneChange: (tz: TimezoneId) => void;
+  onOpenAuthScreen: () => void;
   onOpenKeyModal: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
@@ -51,7 +57,7 @@ function getKeyButtonState(hasApiKey: boolean, authSession?: AuthSession | null)
   label: string;
   title: string;
   dotClass: string;
-  icon: 'shield' | 'lock' | 'key' | 'user';
+  icon: 'shield' | 'lock' | 'key';
 } {
   if (authSession && !authSession.authEnabled) {
     return {
@@ -63,12 +69,11 @@ function getKeyButtonState(hasApiKey: boolean, authSession?: AuthSession | null)
   }
 
   if (authSession?.authenticated && authSession.authMethod === 'neon-auth') {
-    const display = authSession.user?.name || 'Workspace';
     return {
-      label: display.length > 16 ? `${display.slice(0, 15)}…` : display,
-      title: `Signed in to ${authSession.workspaceName || 'your workspace'} (Click to manage keys & account)`,
+      label: 'Workspace Keys',
+      title: 'Create and manage shareable API keys for your workspace',
       dotClass: styles.keyDotActive,
-      icon: 'user',
+      icon: 'key',
     };
   }
 
@@ -93,8 +98,8 @@ function getKeyButtonState(hasApiKey: boolean, authSession?: AuthSession | null)
 
   if (authSession?.publicReadAccess) {
     return {
-      label: 'Read-Only',
-      title: 'Public demo read-only — click to sign in or enter an access key',
+      label: 'Access Key',
+      title: 'Public demo read-only — enter an Admin, Operator, or Workspace key',
       dotClass: styles.keyDotReadOnly,
       icon: 'lock',
     };
@@ -115,27 +120,38 @@ export const Header: React.FC<HeaderProps> = ({
   isRefreshing,
   hasApiKey,
   authSession,
+  timezone,
+  onTimezoneChange,
+  onOpenAuthScreen,
   onOpenKeyModal,
   theme,
   onToggleTheme,
   onOpenMobileNav,
 }) => {
-  const [utcTime, setUtcTime] = useState<string>('');
+  const [clockText, setClockText] = useState<string>(() => formatClockTime(new Date(), timezone));
   const keyState = getKeyButtonState(hasApiKey, authSession);
+
+  const isSignedInAccount = Boolean(
+    authSession?.authenticated && authSession.authMethod === 'neon-auth'
+  );
+  const accountLabel = isSignedInAccount
+    ? (() => {
+        const raw = authSession?.user?.name || 'Account';
+        return raw.length > 14 ? `${raw.slice(0, 13)}…` : raw;
+      })()
+    : 'Sign In';
+
+  const workspaceLabel = authSession?.workspaceName || 'Public Demo Workspace';
 
   useEffect(() => {
     function updateClock() {
-      const now = new Date();
-      const hours = String(now.getUTCHours()).padStart(2, '0');
-      const mins = String(now.getUTCMinutes()).padStart(2, '0');
-      const secs = String(now.getUTCSeconds()).padStart(2, '0');
-      setUtcTime(`${hours}:${mins}:${secs} UTC`);
+      setClockText(formatClockTime(new Date(), timezone));
     }
 
     updateClock();
     const timer = setInterval(updateClock, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [timezone]);
 
   return (
     <header className={styles.header}>
@@ -151,15 +167,48 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
         <div className={styles.brand}>
-          <CloudLoopLogo size={24} />
+          <span className={styles.brandLogoWrap}>
+            <CloudLoopLogo size={18} />
+          </span>
           <span>CloudPulse</span>
+        </div>
+
+        <div
+          className={styles.workspaceTag}
+          title={
+            autoRefreshInterval > 0
+              ? `${workspaceLabel} · Polling every ${autoRefreshInterval}s`
+              : `${workspaceLabel} · Polling paused`
+          }
+        >
+          <span
+            className={`${styles.liveStreamDot} ${
+              autoRefreshInterval === 0 ? styles.liveStreamPaused : ''
+            }`}
+          />
+          <span>{workspaceLabel}</span>
         </div>
       </div>
 
       <div className={styles.rightSection}>
-        <div className={styles.clock} title="Platform synchronized UTC time">
-          <Clock size={14} />
-          <span>{utcTime}</span>
+        <div className={styles.telemetryGroup} title="Platform clock & display timezone">
+          <div className={styles.clockSegment}>
+            <Clock size={13} className={styles.clockIcon} />
+            <span>{clockText}</span>
+          </div>
+          <select
+            className={styles.tzSelect}
+            value={timezone}
+            onChange={(e) => onTimezoneChange(e.target.value as TimezoneId)}
+            aria-label="Display timezone"
+            title="Change display timezone"
+          >
+            {TIMEZONE_OPTIONS.map((tz) => (
+              <option key={tz.id} value={tz.id}>
+                {tz.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className={styles.refreshControls}>
@@ -182,20 +231,20 @@ export const Header: React.FC<HeaderProps> = ({
             title="Refresh telemetry immediately"
             aria-label="Refresh telemetry data"
           >
-            <RefreshCw size={14} className={isRefreshing ? styles.spinning : ''} />
+            <RefreshCw size={13} className={isRefreshing ? styles.spinning : ''} />
             <span>Refresh</span>
           </button>
+
+          <span className={styles.headerDivider} aria-hidden="true" />
 
           <button
             className={styles.keyBtn}
             onClick={onOpenKeyModal}
             title={keyState.title}
-            aria-label="Configure API authentication key"
+            aria-label="Configure API or workspace access key"
           >
             {keyState.icon === 'shield' ? (
               <ShieldCheck size={14} />
-            ) : keyState.icon === 'user' ? (
-              <User size={14} />
             ) : keyState.icon === 'lock' ? (
               <Lock size={14} />
             ) : (
@@ -203,6 +252,21 @@ export const Header: React.FC<HeaderProps> = ({
             )}
             <span>{keyState.label}</span>
             <span className={keyState.dotClass} />
+          </button>
+
+          <button
+            className={isSignedInAccount ? styles.keyBtn : styles.accountBtn}
+            onClick={onOpenAuthScreen}
+            title={
+              isSignedInAccount
+                ? `Signed in to ${authSession?.workspaceName || 'your workspace'}`
+                : 'Sign in or create a private CloudPulse workspace'
+            }
+            aria-label={isSignedInAccount ? 'Manage account' : 'Sign in or create account'}
+          >
+            <User size={14} />
+            <span>{accountLabel}</span>
+            {isSignedInAccount && <span className={styles.keyDotActive} />}
           </button>
 
           <button

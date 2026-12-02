@@ -1,29 +1,49 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { getCheckError, getCheckLatency, type HealthCheckResult } from '../../types';
+import {
+  formatDateTimeInTz,
+  formatTimeInTz,
+  getTimezoneOption,
+  type TimezoneId,
+} from '../../utils/timezone';
+import { FleetTopologyGraphic } from '../common/TelemetryGraphics';
 
 interface LatencyChartProps {
   checks: HealthCheckResult[];
   compact?: boolean;
+  timezone?: TimezoneId;
 }
 
-function formatTime(iso: string): string {
+function formatAxisTime(iso: string, tzId: TimezoneId): string {
   try {
-    const d = new Date(iso);
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    const opt = getTimezoneOption(tzId);
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: opt.iana,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(iso));
   } catch {
     return '';
   }
 }
 
-export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = false }) => {
+export const LatencyChart: React.FC<LatencyChartProps> = ({
+  checks,
+  compact = false,
+  timezone = 'IST',
+}) => {
   const [hoveredCheck, setHoveredCheck] = useState<HealthCheckResult | null>(null);
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
+  const chartUid = useId().replace(/:/g, '');
+  const gradId = `latencyAreaGrad-${chartUid}`;
 
   if (checks.length === 0) {
     return (
       <div
         style={{
-          minHeight: compact ? '160px' : '220px',
+          minHeight: compact ? '170px' : '220px',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -38,7 +58,10 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
           textAlign: 'center',
         }}
       >
-        <span>No probe telemetry recorded for this service yet.</span>
+        <FleetTopologyGraphic size={compact ? 52 : 62} />
+        <span style={{ color: 'var(--cp-text-secondary)', fontWeight: 500 }}>
+          No probe telemetry recorded for this service yet.
+        </span>
         <span style={{ fontSize: '11px', color: 'var(--cp-text-muted)', maxWidth: '340px' }}>
           Historical data points will populate automatically as health check probes execute.
         </span>
@@ -53,7 +76,7 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
     return (
       <div
         style={{
-          minHeight: compact ? '160px' : '220px',
+          minHeight: compact ? '170px' : '220px',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -84,7 +107,7 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
           </strong>
         </div>
         <span style={{ fontSize: '11px', color: 'var(--cp-text-muted)', fontFamily: 'var(--cp-font-mono)' }}>
-          {new Date(single.checkTimestamp).toLocaleString()}
+          {formatDateTimeInTz(single.checkTimestamp, timezone)}
         </span>
         <span style={{ fontSize: '11px', color: 'var(--cp-text-muted)', maxWidth: '340px' }}>
           Additional probe data points will populate automatically to form a time-series history.
@@ -103,6 +126,14 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
   const successCount = chronological.filter((c) => c.isSuccess).length;
   const successRate = ((successCount / chronological.length) * 100).toFixed(1);
   const yMax = Math.ceil(maxLatency * 1.25); // 25% headroom
+
+  const hasFailures = successCount < chronological.length && Number(successRate) < 95;
+  const hasSlowLatency = avgLatency > 300;
+  const lineStroke = hasFailures
+    ? 'var(--cp-status-down)'
+    : hasSlowLatency
+    ? 'var(--cp-status-degraded)'
+    : 'var(--cp-status-up)';
 
   const width = compact ? 520 : 860;
   const height = compact ? 200 : 220;
@@ -131,15 +162,15 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
 
   // Real timestamp ticks along X-axis
   const xTicks = [
-    { x: points[0].x, time: formatTime(chronological[0].checkTimestamp), anchor: 'start' as const },
+    { x: points[0].x, time: formatAxisTime(chronological[0].checkTimestamp, timezone), anchor: 'start' as const },
     {
       x: points[Math.floor((points.length - 1) / 2)].x,
-      time: formatTime(chronological[Math.floor((chronological.length - 1) / 2)].checkTimestamp),
+      time: formatAxisTime(chronological[Math.floor((chronological.length - 1) / 2)].checkTimestamp, timezone),
       anchor: 'middle' as const,
     },
     {
       x: points[points.length - 1].x,
-      time: formatTime(chronological[chronological.length - 1].checkTimestamp),
+      time: formatAxisTime(chronological[chronological.length - 1].checkTimestamp, timezone),
       anchor: 'end' as const,
     },
   ];
@@ -165,7 +196,15 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
         }}
       >
         {!compact && (
-          <span style={{ color: 'var(--cp-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: '11px', fontWeight: 600 }}>
+          <span
+            style={{
+              color: 'var(--cp-text-muted)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              fontSize: '11px',
+              fontWeight: 600,
+            }}
+          >
             Window Telemetry:
           </span>
         )}
@@ -203,9 +242,10 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
         aria-label="Service Response Time Telemetry Graph"
       >
         <defs>
-          <linearGradient id="latencyAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--cp-text-primary)" stopOpacity="0.12" />
-            <stop offset="100%" stopColor="var(--cp-text-primary)" stopOpacity="0.01" />
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={lineStroke} stopOpacity="0.22" />
+            <stop offset="72%" stopColor={lineStroke} stopOpacity="0.05" />
+            <stop offset="100%" stopColor={lineStroke} stopOpacity="0" />
           </linearGradient>
         </defs>
 
@@ -245,20 +285,29 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
           y2={avgY}
           stroke="var(--cp-border-strong)"
           strokeDasharray="5 3"
-          strokeWidth="1.5"
+          strokeWidth="1.25"
         />
 
         {/* Area fill */}
-        <path d={areaPath} fill="url(#latencyAreaGrad)" />
+        <path d={areaPath} fill={`url(#${gradId})`} />
 
         {/* Latency line */}
         <path
           d={linePath}
           fill="none"
-          stroke="var(--cp-text-primary)"
-          strokeWidth={compact ? '1.8' : '2'}
+          stroke={lineStroke}
+          strokeWidth={compact ? '1.9' : '2.2'}
           strokeLinecap="round"
           strokeLinejoin="round"
+        />
+
+        {/* Ambient focus ring on latest probe sample */}
+        <circle
+          cx={lastPoint.x}
+          cy={lastPoint.y}
+          r={compact ? 7 : 8.5}
+          fill={lineStroke}
+          fillOpacity="0.2"
         />
 
         {/* X-axis Baseline & Real Check Timestamp Ticks */}
@@ -299,7 +348,7 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
             key={idx}
             cx={p.x}
             cy={p.y}
-            r={p.check === hoveredCheck ? (compact ? 5 : 6) : compact ? 3 : 3.5}
+            r={p.check === hoveredCheck ? (compact ? 5 : 6) : idx === points.length - 1 ? 4 : compact ? 2.75 : 3.25}
             fill={p.check.isSuccess ? 'var(--cp-status-up)' : 'var(--cp-status-down)'}
             stroke="var(--cp-bg-surface)"
             strokeWidth="1.5"
@@ -354,7 +403,7 @@ export const LatencyChart: React.FC<LatencyChartProps> = ({ checks, compact = fa
             </span>
           </div>
           <div style={{ color: 'var(--cp-text-muted)', fontSize: '10px', marginTop: 2 }}>
-            {new Date(hoveredCheck.checkTimestamp).toLocaleTimeString()}
+            {formatTimeInTz(hoveredCheck.checkTimestamp, timezone)}
           </div>
           {!hoveredCheck.isSuccess && getCheckError(hoveredCheck) && (
             <div style={{ color: 'var(--cp-status-down)', fontSize: '10px', marginTop: 2, maxWidth: 220, whiteSpace: 'normal' }}>

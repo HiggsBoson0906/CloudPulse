@@ -9,9 +9,11 @@ import { AlertsView } from './views/AlertsView';
 import { IncidentsView } from './views/IncidentsView';
 import { Toast, type ToastMessage } from './components/common/Toast';
 import { ApiKeyModal } from './components/common/ApiKeyModal';
+import { AuthScreen } from './components/auth/AuthScreen';
 import { api, ApiError } from './api/client';
 import { getNeonJwtToken, isNeonAuthConfigured } from './lib/neon-auth';
 import { fetchLatestChecksBounded } from './utils/health-cache';
+import { getSavedTimezone, saveTimezone, type TimezoneId } from './utils/timezone';
 import type {
   Alert,
   AlertRule,
@@ -38,6 +40,8 @@ export function App() {
     return 'overview';
   });
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
+  const [isAuthScreenOpen, setIsAuthScreenOpen] = useState(false);
+  const [authPromptReason, setAuthPromptReason] = useState<string | null>(null);
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [keyPromptReason, setKeyPromptReason] = useState<string | null>(null);
   const [hasApiKey, setHasApiKey] = useState(() => Boolean(api.getApiKey()));
@@ -71,6 +75,14 @@ export function App() {
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  // Display Timezone Management (IST default, user switchable)
+  const [timezone, setTimezone] = useState<TimezoneId>(() => getSavedTimezone());
+
+  const handleTimezoneChange = useCallback((tz: TimezoneId) => {
+    setTimezone(tz);
+    saveTimezone(tz);
   }, []);
 
   // Platform Telemetry State
@@ -271,6 +283,10 @@ export function App() {
   }, []);
 
   function handleAuthError(err: unknown, requiredAction?: string): boolean {
+    if (err instanceof ApiError && err.code === 'Quota Exceeded') {
+      return false;
+    }
+
     const isAuthFailure =
       (err instanceof ApiError && (err.status === 401 || err.status === 403)) ||
       (err instanceof Error &&
@@ -281,11 +297,17 @@ export function App() {
           err.message.includes('token')));
 
     if (isAuthFailure) {
-      setKeyPromptReason(
+      const reason =
         requiredAction ||
-          (err instanceof Error ? err.message : 'Enter an API key to perform this action.')
-      );
-      setIsKeyModalOpen(true);
+        (err instanceof Error ? err.message : 'Sign in or enter an access key to continue.');
+
+      if (isNeonAuthConfigured && !authSession?.authenticated) {
+        setAuthPromptReason(reason);
+        setIsAuthScreenOpen(true);
+      } else {
+        setKeyPromptReason(reason);
+        setIsKeyModalOpen(true);
+      }
       return true;
     }
     return false;
@@ -428,6 +450,12 @@ export function App() {
           isRefreshing={isRefreshing}
           hasApiKey={hasApiKey}
           authSession={authSession}
+          timezone={timezone}
+          onTimezoneChange={handleTimezoneChange}
+          onOpenAuthScreen={() => {
+            setAuthPromptReason(null);
+            setIsAuthScreenOpen(true);
+          }}
           onOpenKeyModal={() => {
             setKeyPromptReason(null);
             setIsKeyModalOpen(true);
@@ -442,6 +470,7 @@ export function App() {
             <ServiceDetailView
               serviceId={selectedServiceId}
               services={services}
+              timezone={timezone}
               onBack={() => setSelectedServiceId(null)}
             />
           ) : activeTab === 'overview' ? (
@@ -457,6 +486,9 @@ export function App() {
               isLoading={isLoading}
               lastRefreshedAt={lastRefreshedAt}
               isRefreshing={isRefreshing}
+              timezone={timezone}
+              workspaceName={authSession?.workspaceName}
+              isPublicDemo={authSession?.isPublicDemo ?? true}
             />
           ) : activeTab === 'services' ? (
             <ServicesView
@@ -473,6 +505,7 @@ export function App() {
               alerts={alerts}
               rules={rules}
               services={services}
+              timezone={timezone}
               onCreateRule={handleCreateRule}
               onDeleteRule={handleDeleteRule}
               isLoading={isLoading}
@@ -481,6 +514,7 @@ export function App() {
             <IncidentsView
               incidents={incidents}
               services={services}
+              timezone={timezone}
               onAcknowledge={handleAcknowledgeIncident}
               onResolve={handleResolveIncident}
               isLoading={isLoading}
@@ -492,14 +526,18 @@ export function App() {
       {/* Accessible Toast Notification System */}
       <Toast toasts={toasts} onDismiss={dismissToast} />
 
-      {/* API Key & Workspace Account Modal */}
-      <ApiKeyModal
-        isOpen={isKeyModalOpen}
+      {/* Full-Screen Split Sign In / Sign Up Experience */}
+      <AuthScreen
+        isOpen={isAuthScreenOpen}
         authSession={authSession}
-        promptReason={keyPromptReason}
+        promptReason={authPromptReason}
         onClose={() => {
-          setIsKeyModalOpen(false);
+          setIsAuthScreenOpen(false);
+          setAuthPromptReason(null);
+        }}
+        onSwitchToAccessKeys={() => {
           setKeyPromptReason(null);
+          setIsKeyModalOpen(true);
         }}
         onAuthChanged={(nextSession) => {
           setHasApiKey(Boolean(api.getApiKey()));
@@ -512,6 +550,21 @@ export function App() {
             showToast('info', 'Signed out — viewing public demo workspace');
           }
           fetchAllData(true);
+        }}
+      />
+
+      {/* Focused API & Workspace Keys Modal */}
+      <ApiKeyModal
+        isOpen={isKeyModalOpen}
+        authSession={authSession}
+        promptReason={keyPromptReason}
+        onClose={() => {
+          setIsKeyModalOpen(false);
+          setKeyPromptReason(null);
+        }}
+        onOpenAuthScreen={() => {
+          setAuthPromptReason(null);
+          setIsAuthScreenOpen(true);
         }}
         onKeySaved={(key, nextSession) => {
           setHasApiKey(Boolean(key));

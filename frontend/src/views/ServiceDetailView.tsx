@@ -18,17 +18,20 @@ import {
 } from '../types';
 import { api } from '../api/client';
 import { LatencyChart } from '../components/telemetry/LatencyChart';
+import { formatDateTimeInTz, type TimezoneId } from '../utils/timezone';
 import styles from './ServiceDetailView.module.css';
 
 interface ServiceDetailViewProps {
   serviceId: string;
   services: ServiceRecord[];
+  timezone?: TimezoneId;
   onBack: () => void;
 }
 
 export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
   serviceId,
   services,
+  timezone = 'IST',
   onBack,
 }) => {
   const service = services.find((s) => s.id === serviceId);
@@ -256,7 +259,7 @@ export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
           </span>
         </div>
 
-        <LatencyChart checks={checks} />
+        <LatencyChart checks={checks} timezone={timezone} />
       </section>
 
       {/* Chronological Probe History Table */}
@@ -295,7 +298,7 @@ export const ServiceDetailView: React.FC<ServiceDetailViewProps> = ({
                 checks.map((c) => (
                   <tr key={c.id} className={styles.tr}>
                     <td className={`${styles.td} ${styles.tdMono}`}>
-                      {new Date(c.checkTimestamp).toLocaleString()}
+                      {formatDateTimeInTz(c.checkTimestamp, timezone)}
                     </td>
                     <td className={styles.td}>
                       {c.isSuccess ? (

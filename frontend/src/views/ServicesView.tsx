@@ -6,7 +6,6 @@ import {
   X,
   Activity,
   Search,
-  Server,
   CheckCircle2,
   PowerOff,
   Copy,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { CreateServiceInput, HealthCheckResult, ServiceEnvironment, ServiceRecord } from '../types';
 import { getCheckError } from '../types';
+import { FleetTopologyGraphic } from '../components/common/TelemetryGraphics';
 import styles from './ServicesView.module.css';
 
 interface ServicesViewProps {
@@ -340,7 +340,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                 <tr>
                   <td colSpan={6} className={styles.emptyTable}>
                     <div className={styles.emptyContainer}>
-                      <Server size={32} style={{ color: 'var(--cp-text-muted)' }} />
+                      <FleetTopologyGraphic size={68} />
                       <span className={styles.emptyTitle}>
                         {searchQuery ? 'No services match your search query.' : 'No services configured.'}
                       </span>

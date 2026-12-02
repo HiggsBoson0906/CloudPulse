@@ -27,7 +27,16 @@
   overflow-x: hidden;
   padding: clamp(16px, 2vw, 28px) clamp(16px, 2.5vw, 36px);
   background-color: var(--cp-bg-canvas);
+  background-image:
+    radial-gradient(ellipse 68% 42% at 18% 0%, rgba(16, 185, 129, 0.048) 0%, transparent 65%),
+    radial-gradient(ellipse 52% 38% at 88% 100%, rgba(56, 189, 248, 0.036) 0%, transparent 62%);
   min-width: 0;
+}
+
+:global([data-theme="light"]) .mainContent {
+  background-image:
+    radial-gradient(ellipse 68% 42% at 18% 0%, rgba(4, 120, 87, 0.045) 0%, transparent 65%),
+    radial-gradient(ellipse 52% 38% at 88% 100%, rgba(14, 116, 144, 0.038) 0%, transparent 62%);
 }
 
 @media (max-width: 768px) {
