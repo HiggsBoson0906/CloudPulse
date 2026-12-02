@@ -184,50 +184,90 @@
 }
 
 .statCard {
+  --card-accent: #38bdf8;
+  --card-accent-border: rgba(56, 189, 248, 0.44);
+  --card-base-border: rgba(56, 189, 248, 0.22);
+  --card-glow: rgba(56, 189, 248, 0.34);
+
   background-color: var(--cp-bg-surface);
-  border: 1px solid var(--cp-border-subtle);
+  border: 1px solid var(--card-base-border);
+  border-top: 3.5px solid var(--card-accent);
   border-radius: var(--cp-radius-lg);
   box-shadow: var(--cp-shadow-card);
-  padding: 18px 20px;
+  padding: 17px 20px 18px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color var(--cp-transition-micro), transform var(--cp-transition-micro);
+  transition:
+    border-top-width 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    padding-top 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
 }
 
-.statCard:hover {
-  border-color: var(--cp-border-strong);
-  transform: translateY(-1px);
+.cardInfo {
+  --card-accent: #38bdf8;
+  --card-accent-border: rgba(56, 189, 248, 0.50);
+  --card-base-border: rgba(56, 189, 248, 0.22);
+  --card-glow: rgba(56, 189, 248, 0.34);
+}
+
+:global([data-theme="light"]) .cardInfo {
+  --card-accent: #0284c7;
+  --card-accent-border: rgba(2, 132, 199, 0.45);
+  --card-base-border: rgba(2, 132, 199, 0.22);
+  --card-glow: rgba(2, 132, 199, 0.28);
 }
 
 .cardUp {
-  border-color: var(--cp-border-subtle);
-  border-top: 2px solid var(--cp-status-up);
+  --card-accent: var(--cp-status-up);
+  --card-accent-border: rgba(16, 185, 129, 0.52);
+  --card-base-border: var(--cp-status-up-border);
+  --card-glow: rgba(16, 185, 129, 0.36);
 }
 
-.cardDown {
-  border-color: var(--cp-status-down-border);
-  border-top: 2px solid var(--cp-status-down);
-  background: linear-gradient(180deg, rgba(239, 68, 68, 0.06) 0%, var(--cp-bg-surface) 45%);
-}
-
+.cardDown,
 .cardIncident {
-  border-color: var(--cp-status-down-border);
-  border-top: 2px solid var(--cp-status-down);
-  background: linear-gradient(180deg, rgba(239, 68, 68, 0.06) 0%, var(--cp-bg-surface) 45%);
+  --card-accent: var(--cp-status-down);
+  --card-accent-border: rgba(239, 68, 68, 0.54);
+  --card-base-border: var(--cp-status-down-border);
+  --card-glow: rgba(239, 68, 68, 0.38);
 }
 
-.cardDegraded {
-  border-color: var(--cp-status-degraded-border);
-  border-top: 2px solid var(--cp-status-degraded);
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.05) 0%, var(--cp-bg-surface) 45%);
+.cardActiveAlert {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.08) 0%, var(--cp-bg-surface) 48%);
 }
 
+.cardDegraded,
 .cardWarning {
-  border-color: var(--cp-status-degraded-border);
-  border-top: 2px solid var(--cp-status-degraded);
+  --card-accent: var(--cp-status-degraded);
+  --card-accent-border: rgba(245, 158, 11, 0.54);
+  --card-base-border: var(--cp-status-degraded-border);
+  --card-glow: rgba(245, 158, 11, 0.36);
+}
+
+.cardActiveWarn {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.07) 0%, var(--cp-bg-surface) 48%);
+}
+
+.statCard:hover {
+  border-color: var(--card-accent-border);
+  border-top-color: var(--card-accent);
+  border-top-width: 6px;
+  padding-top: 14.5px;
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 1px var(--card-accent-border),
+    0 -3px 18px -2px var(--card-glow),
+    0 10px 24px -6px var(--card-glow),
+    inset 0 6px 16px -8px var(--card-glow);
+}
+
+.statCard:hover .statIconBadge {
+  transform: scale(1.06);
 }
 
 .statHeaderRow {
@@ -248,6 +288,19 @@
   border: 1px solid var(--cp-border-subtle);
   color: var(--cp-text-secondary);
   flex-shrink: 0;
+  transition: transform var(--cp-transition-micro);
+}
+
+.statIconInfo {
+  color: #38bdf8;
+  background-color: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+:global([data-theme="light"]) .statIconInfo {
+  color: #0284c7;
+  background-color: rgba(2, 132, 199, 0.10);
+  border-color: rgba(2, 132, 199, 0.26);
 }
 
 .statIconUp {

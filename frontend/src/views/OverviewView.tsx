@@ -296,15 +296,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       label: 'Total Monitored',
       value: summary?.totalServices ?? services.length,
       sublabel: `${enabledServices.length} active / ${services.length - enabledServices.length} paused`,
-      statusClass: '',
+      statusClass: styles.cardInfo,
       icon: <Server size={15} />,
-      iconToneClass: '',
+      iconToneClass: styles.statIconInfo,
     },
     {
       label: 'Platform Availability',
       value: availability !== null && availability !== undefined ? `${availability.toFixed(2)}%` : 'N/A',
       sublabel: 'Aggregated SLA window',
-      statusClass: typeof availability === 'number' && availability < 99 ? styles.cardWarning : styles.cardUp,
+      statusClass:
+        typeof availability === 'number' && availability < 99
+          ? `${styles.cardWarning} ${styles.cardActiveWarn}`
+          : styles.cardUp,
       icon: <Activity size={15} />,
       iconToneClass: typeof availability === 'number' && availability < 99 ? styles.statIconWarn : styles.statIconUp,
       showAvailabilityRing: true,
@@ -321,25 +324,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       label: 'Failing Probes',
       value: failingCount,
       sublabel: failingCount > 0 ? 'Requires immediate triage' : 'Zero probe failures',
-      statusClass: failingCount > 0 ? styles.cardDown : '',
+      statusClass: failingCount > 0 ? `${styles.cardDown} ${styles.cardActiveAlert}` : styles.cardDown,
       icon: <AlertTriangle size={15} />,
-      iconToneClass: failingCount > 0 ? styles.statIconDown : '',
+      iconToneClass: styles.statIconDown,
     },
     {
       label: 'Active Incidents',
       value: summary?.activeIncidentsCount ?? activeIncidents.length,
       sublabel: activeIncidents.length > 0 ? 'Triggered operational events' : 'Nominal state',
-      statusClass: activeIncidents.length > 0 ? styles.cardIncident : '',
+      statusClass:
+        activeIncidents.length > 0 ? `${styles.cardIncident} ${styles.cardActiveAlert}` : styles.cardIncident,
       icon: <AlertOctagon size={15} />,
-      iconToneClass: activeIncidents.length > 0 ? styles.statIconDown : styles.statIconUp,
+      iconToneClass: styles.statIconDown,
     },
     {
       label: 'Firing Alerts',
       value: summary?.activeAlertsCount ?? firingAlerts.length,
       sublabel: firingAlerts.length > 0 ? 'Threshold evaluations tripped' : 'Within baseline limits',
-      statusClass: firingAlerts.length > 0 ? styles.cardDegraded : '',
+      statusClass:
+        firingAlerts.length > 0 ? `${styles.cardDegraded} ${styles.cardActiveWarn}` : styles.cardDegraded,
       icon: <BellRing size={15} />,
-      iconToneClass: firingAlerts.length > 0 ? styles.statIconWarn : '',
+      iconToneClass: styles.statIconWarn,
     },
   ];
 
