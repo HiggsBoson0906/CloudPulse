@@ -174,7 +174,27 @@ export function App() {
     async function loadInitial() {
       isFetchingRef.current = true;
       try {
+        const searchParams =
+          typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        const oauthError = searchParams?.get('error_description') || searchParams?.get('error');
+        const hadOAuthVerifier = Boolean(searchParams?.has('neon_auth_session_verifier'));
+
         let sessionData = await api.getAuthSession().catch(() => null);
+
+        if (!ignore && oauthError) {
+          showToast('error', `Google sign-in failed: ${oauthError}`);
+          if (typeof window !== 'undefined') {
+            const cleaned = new URL(window.location.href);
+            cleaned.searchParams.delete('error');
+            cleaned.searchParams.delete('error_description');
+            window.history.replaceState(window.history.state, '', cleaned.href);
+          }
+        } else if (!ignore && hadOAuthVerifier && (!sessionData || !sessionData.authenticated)) {
+          showToast(
+            'error',
+            'Google sign-in returned a verifier, but session exchange failed. Check Neon Auth Trusted Domains & Google OAuth settings.'
+          );
+        }
 
         if (!ignore && sessionData && sessionData.keyProvided && sessionData.keyValid === false) {
           api.setApiKey('', false);

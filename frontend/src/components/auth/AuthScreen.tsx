@@ -13,7 +13,12 @@ import {
   Check,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { getNeonJwtToken, isNeonAuthConfigured, neonAuthClient } from '../../lib/neon-auth';
+import {
+  cacheNeonJwtToken,
+  getNeonJwtToken,
+  isNeonAuthConfigured,
+  neonAuthClient,
+} from '../../lib/neon-auth';
 import type { AuthSession } from '../../types';
 import styles from './AuthScreen.module.css';
 
@@ -356,6 +361,24 @@ const AuthScreenContent: React.FC<Omit<AuthScreenProps, 'isOpen'>> = ({
     authSession?.authenticated && authSession.authMethod === 'neon-auth'
   );
 
+  function extractNeonAuthError(err: unknown, fallback: string): string {
+    if (err && typeof err === 'object') {
+      const obj = err as {
+        message?: string;
+        code?: string;
+        error?: { error?: string; message?: string; code?: string };
+      };
+      const rawMsg = obj.error?.error || obj.error?.message || obj.message;
+      const rawCode = obj.error?.code || obj.code;
+      if (rawCode === 'INVALID_CALLBACKURL' || rawMsg?.toLowerCase().includes('callbackurl')) {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'this domain';
+        return `Origin "${origin}" is not listed in Neon Auth Trusted Domains yet. Add it in Neon Console -> Auth -> Domains.`;
+      }
+      if (rawMsg) return rawMsg;
+    }
+    return fallback;
+  }
+
   async function finalizeNeonLogin() {
     api.setApiKey('', false);
     const nextSession = await api.getAuthSession().catch(() => null);
@@ -378,6 +401,7 @@ const AuthScreenContent: React.FC<Omit<AuthScreenProps, 'isOpen'>> = ({
     setErrorMsg(null);
     setInfoMsg(null);
     setIsBusy(true);
+    cacheNeonJwtToken(null);
 
     const cleanEmail = email.trim();
     const fullName = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ');
@@ -391,7 +415,7 @@ const AuthScreenContent: React.FC<Omit<AuthScreenProps, 'isOpen'>> = ({
         });
 
         if (result?.error) {
-          setErrorMsg(result.error.message || 'Sign-up failed');
+          setErrorMsg(extractNeonAuthError(result.error, 'Sign-up failed'));
           return;
         }
 
@@ -413,7 +437,7 @@ const AuthScreenContent: React.FC<Omit<AuthScreenProps, 'isOpen'>> = ({
       });
 
       if (result?.error) {
-        const msg = result.error.message || 'Sign-in failed';
+        const msg = extractNeonAuthError(result.error, 'Sign-in failed');
         if (msg.toLowerCase().includes('verif')) {
           await sendVerificationCode(cleanEmail).catch(() => {});
           setOtpCode('');
@@ -427,7 +451,7 @@ const AuthScreenContent: React.FC<Omit<AuthScreenProps, 'isOpen'>> = ({
 
       await finalizeNeonLogin();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Authentication failed');
+      setErrorMsg(extractNeonAuthError(err, 'Authentication failed'));
     } finally {
       setIsBusy(false);
     }
@@ -497,33 +521,41 @@ const AuthScreenContent: React.FC<Omit<AuthScreenProps, 'isOpen'>> = ({
     setInfoMsg(null);
     setIsBusy(true);
     try {
+      cacheNeonJwtToken(null);
       api.setApiKey('', false);
       const res = await neonAuthClient.signIn.social({
         provider: 'google',
         callbackURL: window.location.origin,
       });
       if (res?.error) {
-        setErrorMsg(res.error.message || 'Failed to sign in with Google');
+        setErrorMsg(extractNeonAuthError(res.error, 'Failed to sign in with Google'));
+        return;
+      }
+      const socialData = res?.data as { url?: string } | null | undefined;
+      if (socialData?.url) {
+        window.location.assign(socialData.url);
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to sign in with Google');
+      setErrorMsg(extractNeonAuthError(err, 'Failed to sign in with Google'));
     } finally {
       setIsBusy(false);
     }
   }
 
   async function handleSignOut() {
-    if (!neonAuthClient) return;
     setIsBusy(true);
     setErrorMsg(null);
     try {
-      await neonAuthClient.signOut();
+      cacheNeonJwtToken(null);
       api.setApiKey('', false);
+      if (neonAuthClient) {
+        await neonAuthClient.signOut().catch(() => {});
+      }
       const nextSession = await api.getAuthSession().catch(() => null);
       onAuthChanged(nextSession);
       onClose();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to sign out');
+      setErrorMsg(extractNeonAuthError(err, 'Failed to sign out'));
     } finally {
       setIsBusy(false);
     }
