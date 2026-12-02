@@ -53,6 +53,12 @@ export interface AppConfig {
     adminKey: string;
     operatorKey: string;
     viewerKey: string;
+    neonAuthBaseUrl: string;
+    neonAuthJwksUrl: string;
+  };
+  limits: {
+    maxServicesPerWorkspace: number;
+    minCheckIntervalSeconds: number;
   };
   cors: {
     allowedOrigins: string[];
@@ -134,6 +140,11 @@ const kafkaSslEnabled =
   process.env.KAFKA_SSL === "true" ||
   Boolean(kafkaCa || kafkaCert || kafkaKey || kafkaSaslEnabled);
 
+const neonAuthBaseUrl = (process.env.NEON_AUTH_BASE_URL || "").trim().replace(/\/+$/, "");
+const neonAuthJwksUrl =
+  (process.env.NEON_AUTH_JWKS_URL || "").trim() ||
+  (neonAuthBaseUrl ? `${neonAuthBaseUrl}/.well-known/jwks.json` : "");
+
 export const config: AppConfig = {
   port: process.env.PORT ? parseInt(process.env.PORT, 10) : 3000,
   nodeEnv: process.env.NODE_ENV || "development",
@@ -196,6 +207,12 @@ export const config: AppConfig = {
       process.env.CLOUDPULSE_VIEWER_API_KEY ||
       process.env.VIEWER_API_KEY ||
       (isProduction ? "" : "cp-viewer-dev-key-32chars-prod-re"),
+    neonAuthBaseUrl,
+    neonAuthJwksUrl,
+  },
+  limits: {
+    maxServicesPerWorkspace: parsePositiveInt(process.env.MAX_SERVICES_PER_WORKSPACE, 10),
+    minCheckIntervalSeconds: parsePositiveInt(process.env.MIN_CHECK_INTERVAL_SECONDS, 15),
   },
   cors: {
     allowedOrigins: parseList(process.env.CORS_ALLOWED_ORIGINS || "*"),

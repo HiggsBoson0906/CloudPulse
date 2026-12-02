@@ -6,6 +6,7 @@ import * as alertsRepo from "../db/repositories/alerts.repo";
 import { cacheService } from "../redis/cache.service";
 import { DashboardSummary, MetricWindow, ServiceMetrics } from "../types/metric.types";
 import { HealthCheckResult } from "../types/check.types";
+import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types";
 
 export async function getServiceMetrics(
   serviceId: string,
@@ -22,16 +23,19 @@ export async function getRecentServiceChecks(
   return checksRepo.getRecentChecks(serviceId, limit);
 }
 
-export async function getDashboardSummary(): Promise<DashboardSummary> {
-  // Check Redis cache first
-  const cached = await cacheService.getDashboardSummary<DashboardSummary>();
+export async function getDashboardSummary(
+  workspaceId: string = DEFAULT_WORKSPACE_ID
+): Promise<DashboardSummary> {
+  const cached = await cacheService.getDashboardSummary<DashboardSummary>(workspaceId);
   if (cached) {
     return cached;
   }
 
-  const allServices = await servicesRepo.listServices();
+  const allServices = await servicesRepo.listServices({ workspaceId });
   const totalServices = allServices.length;
-  const enabledServices = allServices.filter(function (s) { return s.isEnabled; }).length;
+  const enabledServices = allServices.filter(function (s) {
+    return s.isEnabled;
+  }).length;
 
   let healthyCount = 0;
   let degradedCount = 0;
@@ -56,8 +60,8 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     }
   }
 
-  const openIncidents = await incidentsRepo.listIncidents({ status: "OPEN" });
-  const activeAlerts = await alertsRepo.listAlerts({ status: "firing" });
+  const openIncidents = await incidentsRepo.listIncidents({ workspaceId, status: "OPEN" });
+  const activeAlerts = await alertsRepo.listAlerts({ workspaceId, status: "firing" });
 
   const overallAvailabilityPercent =
     evaluatedServices > 0 ? Math.round((totalSuccessRatio / evaluatedServices) * 100) / 100 : null;
@@ -74,7 +78,6 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     timestamp: new Date().toISOString(),
   };
 
-  // Cache summary for 30 seconds
-  await cacheService.setDashboardSummary(summary, 30);
+  await cacheService.setDashboardSummary(summary, 30, workspaceId);
   return summary;
 }

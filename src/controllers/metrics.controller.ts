@@ -3,11 +3,13 @@ import { isValidUUID } from "./services.controller";
 import { getDashboardSummary, getRecentServiceChecks, getServiceMetrics } from "../services/metrics.service";
 import { getServiceById } from "../services/service-registry";
 import { MetricWindow } from "../types/metric.types";
+import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types";
 
 const VALID_WINDOWS: readonly MetricWindow[] = ["15m", "1h", "24h"];
 
 export async function getServiceMetricsHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -16,7 +18,7 @@ export async function getServiceMetricsHandler(req: Request, res: Response): Pro
       return;
     }
 
-    const service = await getServiceById(id);
+    const service = await getServiceById(id, workspaceId);
     if (!service) {
       res.status(404).json({ error: `Service with ID '${id}' not found` });
       return;
@@ -40,6 +42,7 @@ export async function getServiceMetricsHandler(req: Request, res: Response): Pro
 
 export async function getServiceChecksHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -48,7 +51,7 @@ export async function getServiceChecksHandler(req: Request, res: Response): Prom
       return;
     }
 
-    const service = await getServiceById(id);
+    const service = await getServiceById(id, workspaceId);
     if (!service) {
       res.status(404).json({ error: `Service with ID '${id}' not found` });
       return;
@@ -65,9 +68,10 @@ export async function getServiceChecksHandler(req: Request, res: Response): Prom
   }
 }
 
-export async function getDashboardSummaryHandler(_req: Request, res: Response): Promise<void> {
+export async function getDashboardSummaryHandler(req: Request, res: Response): Promise<void> {
   try {
-    const summary = await getDashboardSummary();
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+    const summary = await getDashboardSummary(workspaceId);
     res.status(200).json(summary);
   } catch (error: unknown) {
     console.error("[Controller] getDashboardSummaryHandler failed:", error);

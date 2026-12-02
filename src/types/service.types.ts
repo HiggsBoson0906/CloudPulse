@@ -2,6 +2,7 @@ export type ServiceEnvironment = "development" | "staging" | "production";
 
 export interface ServiceRecord {
   id: string;
+  workspaceId: string;
   name: string;
   baseUrl: string;
   healthCheckPath: string;
@@ -14,6 +15,7 @@ export interface ServiceRecord {
 }
 
 export interface CreateServiceInput {
+  workspaceId?: string;
   name: string;
   baseUrl: string;
   healthCheckPath?: string;
@@ -35,6 +37,7 @@ export interface UpdateServiceInput {
 
 export interface ServiceRow {
   id: string;
+  workspace_id: string;
   name: string;
   base_url: string;
   health_check_path: string;

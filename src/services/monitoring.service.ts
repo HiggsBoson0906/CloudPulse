@@ -10,6 +10,7 @@ const inFlightChecks = new Set<string>();
 
 export interface CheckExecutionResult {
   serviceId: string;
+  workspaceId: string;
   checkTimestamp: string;
   statusCode: number | null;
   latencyMs: number;
@@ -101,6 +102,7 @@ export async function executeServiceCheck(service: ServiceRecord): Promise<Check
       const latencyMs = Date.now() - startTime;
       return {
         serviceId: service.id,
+        workspaceId: service.workspaceId,
         checkTimestamp,
         statusCode: null,
         latencyMs,
@@ -208,6 +210,7 @@ export async function executeServiceCheck(service: ServiceRecord): Promise<Check
 
     return {
       serviceId: service.id,
+      workspaceId: service.workspaceId,
       checkTimestamp,
       statusCode: finalStatusCode,
       latencyMs,
@@ -221,6 +224,7 @@ export async function executeServiceCheck(service: ServiceRecord): Promise<Check
     logger.error("MonitoringService", `Unexpected error during check for service ${service.id}:`, unexpectedErr);
     return {
       serviceId: service.id,
+      workspaceId: service.workspaceId,
       checkTimestamp,
       statusCode: null,
       latencyMs,
@@ -236,6 +240,7 @@ export async function executeServiceCheck(service: ServiceRecord): Promise<Check
 export function toHealthCheckPayload(result: CheckExecutionResult): HealthCheckEventPayload {
   return {
     serviceId: result.serviceId,
+    workspaceId: result.workspaceId,
     checkTimestamp: result.checkTimestamp,
     statusCode: result.statusCode,
     latencyMs: result.latencyMs,

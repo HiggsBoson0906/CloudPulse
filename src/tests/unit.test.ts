@@ -244,7 +244,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     assert.strictEqual(jsonBody?.error, "Authentication required");
   });
 
-  await runTest("Auth: rejects invalid API token with 401", function () {
+  await runTest("Auth: rejects invalid API token with 401", async function () {
     const { authenticate } = require("../middleware/auth.middleware");
     let status = 0;
     let nextCalled = false;
@@ -258,7 +258,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       json: function () {},
     };
 
-    authenticate(mockReq, mockRes, function () {
+    await authenticate(mockReq, mockRes, function () {
       nextCalled = true;
     });
 
@@ -266,7 +266,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     assert.strictEqual(nextCalled, false);
   });
 
-  await runTest("Auth: accepts valid admin token and sets req.user", function () {
+  await runTest("Auth: accepts valid admin token and sets req.user", async function () {
     const { authenticate } = require("../middleware/auth.middleware");
     const { config } = require("../config");
     let nextCalled = false;
@@ -279,7 +279,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       json: function () {},
     };
 
-    authenticate(mockReq, mockRes, function () {
+    await authenticate(mockReq, mockRes, function () {
       nextCalled = true;
     });
 
@@ -405,7 +405,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     assert.strictEqual(adminPassed, true, "Admin must satisfy admin guard");
   });
 
-  await runTest("Auth: accepts X-API-Key header as alternative to Bearer token", function () {
+  await runTest("Auth: accepts X-API-Key header as alternative to Bearer token", async function () {
     const { authenticate } = require("../middleware/auth.middleware");
     const { config } = require("../config");
     let nextCalled = false;
@@ -418,7 +418,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       json: function () {},
     };
 
-    authenticate(mockReq, mockRes, function () {
+    await authenticate(mockReq, mockRes, function () {
       nextCalled = true;
     });
 
@@ -426,7 +426,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     assert.strictEqual(mockReq.user?.role, "admin");
   });
 
-  await runTest("Auth: configured runtime admin key satisfies entropy requirement and authenticates as admin", function () {
+  await runTest("Auth: configured runtime admin key satisfies entropy requirement and authenticates as admin", async function () {
     const { authenticate } = require("../middleware/auth.middleware");
     const { config } = require("../config");
     const adminKey = config.auth.adminKey || "cp-admin-dev-key-32chars-prod-ready";
@@ -441,7 +441,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       json: function () {},
     };
 
-    authenticate(mockReq, mockRes, function () {
+    await authenticate(mockReq, mockRes, function () {
       nextCalled = true;
     });
 
@@ -449,7 +449,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     assert.strictEqual(mockReq.user?.role, "admin");
   });
 
-  await runTest("Auth: authentication failures (401) vs authorization failures (403) are distinct", function () {
+  await runTest("Auth: authentication failures (401) vs authorization failures (403) are distinct", async function () {
     const { authenticate, requireRole } = require("../middleware/auth.middleware");
 
     // 1. Missing authentication -> 401 Authentication required
@@ -465,7 +465,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
         authBody = b;
       },
     };
-    authenticate(authReq, authRes, function () {});
+    await authenticate(authReq, authRes, function () {});
     assert.strictEqual(authStatus, 401);
     assert.strictEqual(authBody?.error, "Authentication required");
 
@@ -482,7 +482,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
         badBody = b;
       },
     };
-    authenticate(badReq, badRes, function () {});
+    await authenticate(badReq, badRes, function () {});
     assert.strictEqual(badStatus, 401);
     assert.strictEqual(badBody?.error, "Authentication failed");
     assert.strictEqual(badBody?.message, "Invalid API key or token");
@@ -769,7 +769,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
   });
 
   // 12. Option B Auth (Public Reads, Protected Writes) & Session Introspection
-  await runTest("Auth Option B: PUBLIC_READ_ACCESS grants anonymous GET viewer access but rejects anonymous POST", function () {
+  await runTest("Auth Option B: PUBLIC_READ_ACCESS grants anonymous GET viewer access but rejects anonymous POST", async function () {
     const { authenticateViewer } = require("../middleware/auth.middleware");
     const { config } = require("../config");
     const originalPublicRead = config.auth.publicReadAccess;
@@ -783,7 +783,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       let getNext = false;
       const getReq: any = { method: "GET", headers: {} };
       const getRes: any = { status: () => getRes, json: () => {} };
-      authenticateViewer(getReq, getRes, () => {
+      await authenticateViewer(getReq, getRes, () => {
         getNext = true;
       });
       assert.strictEqual(getNext, true);
@@ -801,7 +801,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
         },
         json() {},
       };
-      authenticateViewer(postReq, postRes, () => {
+      await authenticateViewer(postReq, postRes, () => {
         postNext = true;
       });
       assert.strictEqual(postStatus, 401);
@@ -817,7 +817,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
         },
         json() {},
       };
-      authenticateViewer(badReq, badRes, () => {});
+      await authenticateViewer(badReq, badRes, () => {});
       assert.strictEqual(badStatus, 401);
 
       // Valid Admin token on GET -> authenticated as admin
@@ -826,7 +826,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
         method: "GET",
         headers: { authorization: `Bearer ${config.auth.adminKey}` },
       };
-      authenticateViewer(adminReq, getRes, () => {
+      await authenticateViewer(adminReq, getRes, () => {
         adminNext = true;
       });
       assert.strictEqual(adminNext, true);
@@ -837,7 +837,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     }
   });
 
-  await runTest("Auth Session: reports accurate capabilities for anonymous, operator, admin, and invalid keys", function () {
+  await runTest("Auth Session: reports accurate capabilities for anonymous, operator, admin, and invalid keys", async function () {
     const { buildAuthSession } = require("../controllers/auth.controller");
     const { config } = require("../config");
     const originalPublicRead = config.auth.publicReadAccess;
@@ -847,7 +847,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       config.auth.enabled = true;
       config.auth.publicReadAccess = true;
 
-      const anon = buildAuthSession({ headers: {} } as any);
+      const anon = await buildAuthSession({ headers: {} } as any);
       assert.strictEqual(anon.status, 200);
       assert.strictEqual(anon.body.publicReadAccess, true);
       assert.strictEqual(anon.body.authenticated, false);
@@ -855,7 +855,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       assert.strictEqual(anon.body.canOperate, false);
       assert.strictEqual(anon.body.canAdmin, false);
 
-      const op = buildAuthSession({
+      const op = await buildAuthSession({
         headers: { authorization: `Bearer ${config.auth.operatorKey}` },
       } as any);
       assert.strictEqual(op.status, 200);
@@ -864,7 +864,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       assert.strictEqual(op.body.canOperate, true);
       assert.strictEqual(op.body.canAdmin, false);
 
-      const adm = buildAuthSession({
+      const adm = await buildAuthSession({
         headers: { "x-api-key": config.auth.adminKey },
       } as any);
       assert.strictEqual(adm.status, 200);
@@ -872,7 +872,7 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
       assert.strictEqual(adm.body.role, "admin");
       assert.strictEqual(adm.body.canAdmin, true);
 
-      const invalid = buildAuthSession({
+      const invalid = await buildAuthSession({
         headers: { authorization: "Bearer wrong-key" },
       } as any);
       assert.strictEqual(invalid.status, 401);
@@ -1005,6 +1005,81 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     } finally {
       config.auth.publicReadAccess = origPublicRead;
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  // 14. Workspace Key Hashing & Neon Auth JWT Verification
+  await runTest("Workspace Keys: hashes and verifies custom passphrases ('Potato') and 32+ char keys", function () {
+    const {
+      hashApiKeySecret,
+      verifyApiKeySecret,
+      createKeyHint,
+      computeKeyLookupDigest,
+    } = require("../db/repositories/workspaces.repo");
+
+    const shortKey = "Potato";
+    const hash1 = hashApiKeySecret(shortKey);
+    const hash2 = hashApiKeySecret(shortKey);
+    assert.notStrictEqual(hash1, hash2, "Each key hash must use a unique random salt");
+    assert.strictEqual(verifyApiKeySecret("Potato", hash1), true);
+    assert.strictEqual(verifyApiKeySecret("potato", hash1), false);
+    assert.strictEqual(createKeyHint("Potato"), "Po***o");
+    assert.strictEqual(computeKeyLookupDigest("Potato").length, 64);
+
+    const longKey = "cp_9f83ab3847c102938475bcdef0192837465";
+    const longHash = hashApiKeySecret(longKey);
+    assert.strictEqual(verifyApiKeySecret(longKey, longHash), true);
+    assert.strictEqual(createKeyHint(longKey), "cp_9...7465");
+  });
+
+  await runTest("Neon Auth JWT: verifies Ed25519 signed JWT via JWKS and rejects expired/tampered tokens", async function () {
+    const http = require("http");
+    const crypto = require("crypto");
+    const { verifyNeonAuthJwt, clearJwksCache } = require("../utils/neon-jwt");
+
+    const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+    const jwk = publicKey.export({ format: "jwk" });
+    jwk.kid = "test-ed25519-key";
+    jwk.alg = "EdDSA";
+
+    const jwksServer = http.createServer((_req: any, res: any) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ keys: [jwk] }));
+    });
+    await new Promise<void>((resolve) => jwksServer.listen(0, "127.0.0.1", resolve));
+    const port = (jwksServer.address() as { port: number }).port;
+    const jwksUrl = `http://127.0.0.1:${port}/.well-known/jwks.json`;
+
+    function signJwt(payload: Record<string, unknown>): string {
+      const h = Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "JWT", kid: "test-ed25519-key" })).toString("base64url");
+      const p = Buffer.from(JSON.stringify(payload)).toString("base64url");
+      const sig = crypto.sign(null, Buffer.from(`${h}.${p}`), privateKey).toString("base64url");
+      return `${h}.${p}.${sig}`;
+    }
+
+    try {
+      clearJwksCache();
+      const validJwt = signJwt({
+        sub: "user_123",
+        email: "dev@example.com",
+        name: "Tejasvi",
+        exp: Math.floor(Date.now() / 1000) + 300,
+      });
+      const claims = await verifyNeonAuthJwt(validJwt, jwksUrl);
+      assert.strictEqual(claims?.sub, "user_123");
+      assert.strictEqual(claims?.email, "dev@example.com");
+
+      const expiredJwt = signJwt({
+        sub: "user_123",
+        exp: Math.floor(Date.now() / 1000) - 60,
+      });
+      assert.strictEqual(await verifyNeonAuthJwt(expiredJwt, jwksUrl), null);
+
+      const tamperedJwt = validJwt.slice(0, -4) + "AAAA";
+      assert.strictEqual(await verifyNeonAuthJwt(tamperedJwt, jwksUrl), null);
+    } finally {
+      clearJwksCache();
+      await new Promise<void>((resolve) => jwksServer.close(() => resolve()));
     }
   });
 

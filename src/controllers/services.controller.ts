@@ -1,12 +1,15 @@
 import { Request, Response } from "express";
 import {
   ConflictError,
+  QuotaExceededError,
   createService,
   deleteService,
   getServiceById,
   listServices,
   updateService,
 } from "../services/service-registry";
+import { config } from "../config";
+import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types";
 import {
   CreateServiceInput,
   ServiceEnvironment,
@@ -108,7 +111,24 @@ export async function createServiceHandler(req: Request, res: Response): Promise
       return;
     }
 
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+
+    if (
+      workspaceId !== DEFAULT_WORKSPACE_ID &&
+      typeof checkIntervalSeconds === "number" &&
+      checkIntervalSeconds < config.limits.minCheckIntervalSeconds
+    ) {
+      res.status(400).json({
+        error: "Validation failed",
+        details: [
+          `Field 'checkIntervalSeconds' must be at least ${config.limits.minCheckIntervalSeconds}s in user workspaces`,
+        ],
+      });
+      return;
+    }
+
     const input: CreateServiceInput = {
+      workspaceId,
       name: (name as string).trim(),
       baseUrl: baseUrl as string,
       healthCheckPath: healthCheckPath as string | undefined,
@@ -125,6 +145,10 @@ export async function createServiceHandler(req: Request, res: Response): Promise
       res.status(409).json({ error: "Conflict", message: error.message });
       return;
     }
+    if (error instanceof QuotaExceededError) {
+      res.status(403).json({ error: "Quota Exceeded", message: error.message });
+      return;
+    }
     console.error("[Controller] createServiceHandler failed:", error);
     res.status(500).json({ error: "Failed to create service" });
   }
@@ -132,10 +156,13 @@ export async function createServiceHandler(req: Request, res: Response): Promise
 
 export async function listServicesHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const envQuery = req.query.environment as string | undefined;
     const enabledQuery = req.query.isEnabled as string | undefined;
 
-    const filter: { environment?: string; isEnabled?: boolean } = {};
+    const filter: { workspaceId: string; environment?: string; isEnabled?: boolean } = {
+      workspaceId,
+    };
     if (envQuery && isValidEnvironment(envQuery)) {
       filter.environment = envQuery;
     }
@@ -153,6 +180,7 @@ export async function listServicesHandler(req: Request, res: Response): Promise<
 
 export async function getServiceByIdHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -161,7 +189,7 @@ export async function getServiceByIdHandler(req: Request, res: Response): Promis
       return;
     }
 
-    const service = await getServiceById(id);
+    const service = await getServiceById(id, workspaceId);
 
     if (!service) {
       res.status(404).json({ error: `Service with ID '${id}' not found` });
@@ -281,7 +309,23 @@ export async function updateServiceHandler(req: Request, res: Response): Promise
       return;
     }
 
-    const updated = await updateService(id, updateInput);
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+
+    if (
+      workspaceId !== DEFAULT_WORKSPACE_ID &&
+      updateInput.checkIntervalSeconds !== undefined &&
+      updateInput.checkIntervalSeconds < config.limits.minCheckIntervalSeconds
+    ) {
+      res.status(400).json({
+        error: "Validation failed",
+        details: [
+          `Field 'checkIntervalSeconds' must be at least ${config.limits.minCheckIntervalSeconds}s in user workspaces`,
+        ],
+      });
+      return;
+    }
+
+    const updated = await updateService(id, updateInput, workspaceId);
 
     if (!updated) {
       res.status(404).json({ error: `Service with ID '${id}' not found` });
@@ -301,6 +345,7 @@ export async function updateServiceHandler(req: Request, res: Response): Promise
 
 export async function deleteServiceHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -309,7 +354,7 @@ export async function deleteServiceHandler(req: Request, res: Response): Promise
       return;
     }
 
-    const deleted = await deleteService(id);
+    const deleted = await deleteService(id, workspaceId);
 
     if (!deleted) {
       res.status(404).json({ error: `Service with ID '${id}' not found` });

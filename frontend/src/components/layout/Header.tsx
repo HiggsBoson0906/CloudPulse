@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Key, Lock, ShieldCheck, RefreshCw, Sun, Moon, Menu } from 'lucide-react';
+import { Clock, Key, Lock, ShieldCheck, User, RefreshCw, Sun, Moon, Menu } from 'lucide-react';
 import type { AuthSession } from '../../types';
 import styles from './Header.module.css';
 
@@ -51,7 +51,7 @@ function getKeyButtonState(hasApiKey: boolean, authSession?: AuthSession | null)
   label: string;
   title: string;
   dotClass: string;
-  icon: 'shield' | 'lock' | 'key';
+  icon: 'shield' | 'lock' | 'key' | 'user';
 } {
   if (authSession && !authSession.authEnabled) {
     return {
@@ -62,11 +62,21 @@ function getKeyButtonState(hasApiKey: boolean, authSession?: AuthSession | null)
     };
   }
 
+  if (authSession?.authenticated && authSession.authMethod === 'neon-auth') {
+    const display = authSession.user?.name || 'Workspace';
+    return {
+      label: display.length > 16 ? `${display.slice(0, 15)}…` : display,
+      title: `Signed in to ${authSession.workspaceName || 'your workspace'} (Click to manage keys & account)`,
+      dotClass: styles.keyDotActive,
+      icon: 'user',
+    };
+  }
+
   if (authSession?.authenticated && authSession.role) {
     const roleLabel = authSession.role.charAt(0).toUpperCase() + authSession.role.slice(1);
     return {
       label: `${roleLabel} Key`,
-      title: `Authenticated as ${authSession.name} (Click to manage key)`,
+      title: `Authenticated as ${authSession.name} (${authSession.workspaceName || 'Workspace'})`,
       dotClass: authSession.role === 'viewer' ? styles.keyDotReadOnly : styles.keyDotActive,
       icon: authSession.role === 'admin' ? 'shield' : 'key',
     };
@@ -84,7 +94,7 @@ function getKeyButtonState(hasApiKey: boolean, authSession?: AuthSession | null)
   if (authSession?.publicReadAccess) {
     return {
       label: 'Read-Only',
-      title: 'Public read access active — click to unlock Operator or Admin controls',
+      title: 'Public demo read-only — click to sign in or enter an access key',
       dotClass: styles.keyDotReadOnly,
       icon: 'lock',
     };
@@ -184,6 +194,8 @@ export const Header: React.FC<HeaderProps> = ({
           >
             {keyState.icon === 'shield' ? (
               <ShieldCheck size={14} />
+            ) : keyState.icon === 'user' ? (
+              <User size={14} />
             ) : keyState.icon === 'lock' ? (
               <Lock size={14} />
             ) : (

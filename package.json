@@ -17,6 +17,8 @@
     "test": "node dist/tests/runner.js"
   },
   "dependencies": {
+    "@neon/config": "^1.14.14",
+    "@neon/env": "^2.1.17",
     "dotenv": "^18.0.7",
     "express": "^4.21.2",
     "ioredis": "^6.0.0",

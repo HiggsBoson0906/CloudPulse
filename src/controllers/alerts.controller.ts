@@ -1,6 +1,8 @@
 import { Request, Response } from "express";
 import * as alertsRepo from "../db/repositories/alerts.repo";
+import * as servicesRepo from "../db/repositories/services.repo";
 import { isValidUUID } from "./services.controller";
+import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types";
 import {
   AlertRuleType,
   AlertSeverity,
@@ -84,7 +86,18 @@ export async function createAlertRuleHandler(req: Request, res: Response): Promi
       return;
     }
 
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+
+    if (serviceId) {
+      const targetSvc = await servicesRepo.getServiceById(serviceId as string, workspaceId);
+      if (!targetSvc) {
+        res.status(404).json({ error: `Service with ID '${serviceId}' not found in this workspace` });
+        return;
+      }
+    }
+
     const input: CreateAlertRuleInput = {
+      workspaceId,
       name: (name as string).trim(),
       ruleType: ruleType as AlertRuleType,
       threshold: threshold as number,
@@ -105,13 +118,14 @@ export async function createAlertRuleHandler(req: Request, res: Response): Promi
 
 export async function listAlertRulesHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const serviceId = req.query.serviceId as string | undefined;
     if (serviceId && !isValidUUID(serviceId)) {
       res.status(400).json({ error: "Invalid serviceId query parameter" });
       return;
     }
 
-    const rules = await alertsRepo.listAlertRules(serviceId);
+    const rules = await alertsRepo.listAlertRules(serviceId, workspaceId);
     res.status(200).json(rules);
   } catch (error: unknown) {
     console.error("[Controller] listAlertRulesHandler failed:", error);
@@ -121,6 +135,7 @@ export async function listAlertRulesHandler(req: Request, res: Response): Promis
 
 export async function getAlertRuleByIdHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -129,7 +144,7 @@ export async function getAlertRuleByIdHandler(req: Request, res: Response): Prom
       return;
     }
 
-    const rule = await alertsRepo.getAlertRuleById(id);
+    const rule = await alertsRepo.getAlertRuleById(id, workspaceId);
     if (!rule) {
       res.status(404).json({ error: `Alert rule with ID '${id}' not found` });
       return;
@@ -233,7 +248,8 @@ export async function updateAlertRuleHandler(req: Request, res: Response): Promi
       return;
     }
 
-    const updated = await alertsRepo.updateAlertRule(id, updateInput);
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+    const updated = await alertsRepo.updateAlertRule(id, updateInput, workspaceId);
     if (!updated) {
       res.status(404).json({ error: `Alert rule with ID '${id}' not found` });
       return;
@@ -248,6 +264,7 @@ export async function updateAlertRuleHandler(req: Request, res: Response): Promi
 
 export async function deleteAlertRuleHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -256,7 +273,7 @@ export async function deleteAlertRuleHandler(req: Request, res: Response): Promi
       return;
     }
 
-    const deleted = await alertsRepo.deleteAlertRule(id);
+    const deleted = await alertsRepo.deleteAlertRule(id, workspaceId);
     if (!deleted) {
       res.status(404).json({ error: `Alert rule with ID '${id}' not found` });
       return;
@@ -271,6 +288,7 @@ export async function deleteAlertRuleHandler(req: Request, res: Response): Promi
 
 export async function listAlertsHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const serviceId = req.query.serviceId as string | undefined;
     const status = req.query.status as string | undefined;
 
@@ -279,7 +297,7 @@ export async function listAlertsHandler(req: Request, res: Response): Promise<vo
       return;
     }
 
-    const alerts = await alertsRepo.listAlerts({ serviceId, status });
+    const alerts = await alertsRepo.listAlerts({ workspaceId, serviceId, status });
     res.status(200).json(alerts);
   } catch (error: unknown) {
     console.error("[Controller] listAlertsHandler failed:", error);

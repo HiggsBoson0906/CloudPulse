@@ -24,8 +24,8 @@ export const cacheService = {
     await safeRedisSet(`${KEY_PREFIX_STATUS}${serviceId}`, json, ttlSeconds);
   },
 
-  async getDashboardSummary<T>(): Promise<T | null> {
-    const json = await safeRedisGet(KEY_DASHBOARD_SUMMARY);
+  async getDashboardSummary<T>(workspaceId = "00000000-0000-0000-0000-000000000001"): Promise<T | null> {
+    const json = await safeRedisGet(`${KEY_DASHBOARD_SUMMARY}:${workspaceId}`);
     if (!json) return null;
     try {
       return JSON.parse(json) as T;
@@ -34,14 +34,22 @@ export const cacheService = {
     }
   },
 
-  async setDashboardSummary(summary: unknown, ttlSeconds = 30): Promise<void> {
+  async setDashboardSummary(
+    summary: unknown,
+    ttlSeconds = 30,
+    workspaceId = "00000000-0000-0000-0000-000000000001"
+  ): Promise<void> {
     const json = JSON.stringify(summary);
-    await safeRedisSet(KEY_DASHBOARD_SUMMARY, json, ttlSeconds);
+    await safeRedisSet(`${KEY_DASHBOARD_SUMMARY}:${workspaceId}`, json, ttlSeconds);
   },
 
-  async invalidateServiceCache(serviceId: string): Promise<void> {
+  async invalidateServiceCache(serviceId: string, workspaceId?: string): Promise<void> {
     await safeRedisDel(`${KEY_PREFIX_STATUS}${serviceId}`);
-    await safeRedisDel(KEY_DASHBOARD_SUMMARY);
+    if (workspaceId) {
+      await safeRedisDel(`${KEY_DASHBOARD_SUMMARY}:${workspaceId}`);
+    } else {
+      await safeRedisDel(`${KEY_DASHBOARD_SUMMARY}:00000000-0000-0000-0000-000000000001`);
+    }
   },
 
   async checkRateLimit(

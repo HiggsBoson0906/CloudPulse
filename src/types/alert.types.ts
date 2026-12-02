@@ -10,6 +10,7 @@ export type AlertStatus = "firing" | "resolved";
 
 export interface AlertRule {
   id: string;
+  workspaceId: string;
   serviceId: string | null;
   name: string;
   ruleType: AlertRuleType;
@@ -23,6 +24,7 @@ export interface AlertRule {
 }
 
 export interface CreateAlertRuleInput {
+  workspaceId?: string;
   serviceId?: string | null;
   name: string;
   ruleType: AlertRuleType;
@@ -44,6 +46,7 @@ export interface UpdateAlertRuleInput {
 
 export interface AlertRuleRow {
   id: string;
+  workspace_id: string;
   service_id: string | null;
   name: string;
   rule_type: string;
@@ -58,6 +61,7 @@ export interface AlertRuleRow {
 
 export interface Alert {
   id: string;
+  workspaceId: string;
   ruleId: string;
   serviceId: string;
   severity: AlertSeverity;
@@ -72,6 +76,7 @@ export interface Alert {
 
 export interface AlertRow {
   id: string;
+  workspace_id: string;
   rule_id: string;
   service_id: string;
   severity: string;

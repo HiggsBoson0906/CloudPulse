@@ -10,6 +10,7 @@ import { IncidentsView } from './views/IncidentsView';
 import { Toast, type ToastMessage } from './components/common/Toast';
 import { ApiKeyModal } from './components/common/ApiKeyModal';
 import { api, ApiError } from './api/client';
+import { getNeonJwtToken, isNeonAuthConfigured } from './lib/neon-auth';
 import { fetchLatestChecksBounded } from './utils/health-cache';
 import type {
   Alert,
@@ -102,6 +103,14 @@ export function App() {
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Register Neon Auth JWT provider when VITE_NEON_AUTH_URL is configured
+  useEffect(() => {
+    if (isNeonAuthConfigured) {
+      api.setTokenProvider(getNeonJwtToken);
+    }
+    return () => api.setTokenProvider(null);
   }, []);
 
   // Comprehensive Telemetry Polling (guards against overlapping requests)
@@ -483,7 +492,7 @@ export function App() {
       {/* Accessible Toast Notification System */}
       <Toast toasts={toasts} onDismiss={dismissToast} />
 
-      {/* API Key Configuration Modal */}
+      {/* API Key & Workspace Account Modal */}
       <ApiKeyModal
         isOpen={isKeyModalOpen}
         authSession={authSession}
@@ -491,6 +500,18 @@ export function App() {
         onClose={() => {
           setIsKeyModalOpen(false);
           setKeyPromptReason(null);
+        }}
+        onAuthChanged={(nextSession) => {
+          setHasApiKey(Boolean(api.getApiKey()));
+          if (nextSession !== undefined) {
+            setAuthSession(nextSession);
+          }
+          if (nextSession?.authenticated) {
+            showToast('success', `Signed in to ${nextSession.workspaceName || 'your workspace'}`);
+          } else {
+            showToast('info', 'Signed out — viewing public demo workspace');
+          }
+          fetchAllData(true);
         }}
         onKeySaved={(key, nextSession) => {
           setHasApiKey(Boolean(key));

@@ -4,6 +4,7 @@ export type IncidentStatus = "OPEN" | "ACKNOWLEDGED" | "RESOLVED";
 
 export interface Incident {
   id: string;
+  workspaceId: string;
   serviceId: string;
   title: string;
   status: IncidentStatus;
@@ -19,6 +20,7 @@ export interface Incident {
 
 export interface IncidentRow {
   id: string;
+  workspace_id: string;
   service_id: string;
   title: string;
   status: string;

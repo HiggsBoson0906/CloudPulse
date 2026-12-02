@@ -1,17 +1,55 @@
 export type AuthRole = 'admin' | 'operator' | 'viewer';
 
+export type AuthMethod =
+  | 'neon-auth'
+  | 'workspace-key'
+  | 'global-key'
+  | 'public-read'
+  | 'auth-disabled';
+
 export interface AuthSession {
   authEnabled: boolean;
+  neonAuthEnabled?: boolean;
   publicReadAccess: boolean;
   authenticated: boolean;
   keyProvided: boolean;
   keyValid: boolean | null;
   role: AuthRole | null;
   effectiveRole: AuthRole | null;
+  authMethod?: AuthMethod | null;
   name: string;
+  workspaceId?: string | null;
+  workspaceName?: string | null;
+  isPublicDemo?: boolean;
+  user?: {
+    id: string;
+    email?: string;
+    name: string;
+  } | null;
   canRead: boolean;
   canOperate: boolean;
   canAdmin: boolean;
+}
+
+export interface WorkspaceInfo {
+  id: string;
+  name: string;
+  slug: string;
+  isPublicDemo: boolean;
+  serviceCount: number;
+  maxServices: number | null;
+  minCheckIntervalSeconds: number;
+}
+
+export interface WorkspaceApiKey {
+  id: string;
+  workspaceId: string;
+  name: string;
+  role: AuthRole;
+  keyHint: string;
+  createdByUserId: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
 }
 
 export type ServiceEnvironment = 'development' | 'staging' | 'production';

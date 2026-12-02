@@ -1,5 +1,6 @@
 import express, { Express } from "express";
 import authRouter from "./routes/auth.routes";
+import workspaceRouter from "./routes/workspace.routes";
 import healthRouter from "./routes/health.routes";
 import servicesRouter from "./routes/services.routes";
 import metricsRouter from "./routes/metrics.routes";
@@ -30,6 +31,7 @@ export function createApp(): Express {
 
   // Mount API Routers
   app.use(authRouter);
+  app.use(workspaceRouter);
   app.use(healthRouter);
   app.use(servicesRouter);
   app.use(metricsRouter);

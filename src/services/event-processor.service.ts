@@ -67,5 +67,5 @@ export async function processHealthCheckEvent(event: HealthCheckEvent): Promise<
   }
 
   // 4. Invalidate cached dashboard metrics so next request sees latest data
-  await cacheService.invalidateServiceCache(payload.serviceId);
+  await cacheService.invalidateServiceCache(payload.serviceId, payload.workspaceId);
 }

@@ -1,5 +1,6 @@
 export interface HealthCheckEventPayload {
   serviceId: string;
+  workspaceId?: string;
   checkTimestamp: string;
   statusCode: number | null;
   latencyMs: number;

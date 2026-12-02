@@ -1,6 +1,7 @@
 import type {
   Alert,
   AlertRule,
+  AuthRole,
   AuthSession,
   CreateAlertRuleInput,
   CreateServiceInput,
@@ -12,6 +13,8 @@ import type {
   ServiceMetrics,
   ServiceRecord,
   UpdateServiceInput,
+  WorkspaceApiKey,
+  WorkspaceInfo,
 } from '../types';
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
@@ -70,6 +73,12 @@ function getUrl(path: string): string {
   return `${BASE_URL}${path}`;
 }
 
+let tokenProvider: (() => Promise<string | null>) | null = null;
+
+export function setTokenProvider(provider: (() => Promise<string | null>) | null): void {
+  tokenProvider = provider;
+}
+
 interface AuthFetchConfig {
   overrideKey?: string;
   skipAuth?: boolean;
@@ -81,7 +90,11 @@ async function authFetch(
   authConfig: AuthFetchConfig = {}
 ): Promise<Response> {
   const headers = new Headers(options.headers || {});
-  const token = authConfig.overrideKey !== undefined ? authConfig.overrideKey : currentApiKey;
+  let token = authConfig.overrideKey !== undefined ? authConfig.overrideKey : currentApiKey;
+
+  if (!authConfig.skipAuth && !token && authConfig.overrideKey === undefined && tokenProvider) {
+    token = (await tokenProvider()) || '';
+  }
 
   if (!authConfig.skipAuth && token && !headers.has('Authorization') && !headers.has('X-API-Key')) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -124,6 +137,38 @@ async function handleResponse<T>(res: Response): Promise<T> {
 export const api = {
   getApiKey,
   setApiKey,
+  setTokenProvider,
+
+  // Workspace & User-Created Keys
+  async getWorkspace(): Promise<WorkspaceInfo> {
+    const res = await authFetch('/workspace');
+    return handleResponse<WorkspaceInfo>(res);
+  },
+
+  async listWorkspaceKeys(): Promise<WorkspaceApiKey[]> {
+    const res = await authFetch('/workspace/keys');
+    return handleResponse<WorkspaceApiKey[]>(res);
+  },
+
+  async createWorkspaceKey(input: {
+    name: string;
+    role: AuthRole;
+    key?: string;
+  }): Promise<{ key: WorkspaceApiKey; rawKey: string }> {
+    const res = await authFetch('/workspace/keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    return handleResponse<{ key: WorkspaceApiKey; rawKey: string }>(res);
+  },
+
+  async deleteWorkspaceKey(id: string): Promise<void> {
+    const res = await authFetch(`/workspace/keys/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    return handleResponse<void>(res);
+  },
 
   // Auth & Session Discovery
   async getAuthSession(): Promise<AuthSession> {

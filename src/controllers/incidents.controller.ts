@@ -2,11 +2,13 @@ import { Request, Response } from "express";
 import * as incidentsRepo from "../db/repositories/incidents.repo";
 import { isValidUUID } from "./services.controller";
 import { IncidentStatus } from "../types/incident.types";
+import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types";
 
 const VALID_STATUSES: readonly IncidentStatus[] = ["OPEN", "ACKNOWLEDGED", "RESOLVED"];
 
 export async function listIncidentsHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const statusQuery = req.query.status as IncidentStatus | undefined;
     const serviceId = req.query.serviceId as string | undefined;
 
@@ -21,6 +23,7 @@ export async function listIncidentsHandler(req: Request, res: Response): Promise
     }
 
     const incidents = await incidentsRepo.listIncidents({
+      workspaceId,
       status: statusQuery,
       serviceId,
     });
@@ -34,6 +37,7 @@ export async function listIncidentsHandler(req: Request, res: Response): Promise
 
 export async function getIncidentByIdHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -42,7 +46,7 @@ export async function getIncidentByIdHandler(req: Request, res: Response): Promi
       return;
     }
 
-    const incident = await incidentsRepo.getIncidentById(id);
+    const incident = await incidentsRepo.getIncidentById(id, workspaceId);
     if (!incident) {
       res.status(404).json({ error: `Incident with ID '${id}' not found` });
       return;
@@ -57,6 +61,7 @@ export async function getIncidentByIdHandler(req: Request, res: Response): Promi
 
 export async function acknowledgeIncidentHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -65,10 +70,10 @@ export async function acknowledgeIncidentHandler(req: Request, res: Response): P
       return;
     }
 
-    const updated = await incidentsRepo.acknowledgeIncident(id);
+    const updated = await incidentsRepo.acknowledgeIncident(id, workspaceId);
     if (!updated) {
       // Check if it exists in another state or absent
-      const existing = await incidentsRepo.getIncidentById(id);
+      const existing = await incidentsRepo.getIncidentById(id, workspaceId);
       if (!existing) {
         res.status(404).json({ error: `Incident with ID '${id}' not found` });
         return;
@@ -88,6 +93,7 @@ export async function acknowledgeIncidentHandler(req: Request, res: Response): P
 
 export async function resolveIncidentHandler(req: Request, res: Response): Promise<void> {
   try {
+    const workspaceId = req.user?.workspaceId ?? DEFAULT_WORKSPACE_ID;
     const rawId = req.params.id;
     const id = typeof rawId === "string" ? rawId : "";
 
@@ -96,9 +102,9 @@ export async function resolveIncidentHandler(req: Request, res: Response): Promi
       return;
     }
 
-    const updated = await incidentsRepo.resolveIncident(id);
+    const updated = await incidentsRepo.resolveIncident(id, workspaceId);
     if (!updated) {
-      const existing = await incidentsRepo.getIncidentById(id);
+      const existing = await incidentsRepo.getIncidentById(id, workspaceId);
       if (!existing) {
         res.status(404).json({ error: `Incident with ID '${id}' not found` });
         return;

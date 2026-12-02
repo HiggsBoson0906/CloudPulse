@@ -2,6 +2,9 @@ import { NextFunction, Request, Response } from "express";
 import crypto from "crypto";
 import { config } from "../config";
 import { AuthRole, AuthenticatedUser } from "../types/auth.types";
+import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types";
+import * as workspacesRepo from "../db/repositories/workspaces.repo";
+import { looksLikeJwt, verifyNeonAuthJwt } from "../utils/neon-jwt";
 
 /**
  * Constant-time string comparison to defend against timing attacks.
@@ -39,32 +42,116 @@ export function extractToken(req: Request): string | null {
 }
 
 /**
- * Validates token against configured keys and resolves the user's role.
+ * Validates token synchronously against global server-configured API keys.
  */
 export function resolveUser(token: string): AuthenticatedUser | null {
   const { adminKey, operatorKey, viewerKey } = config.auth;
 
   if (adminKey && secureCompare(token, adminKey)) {
-    return { role: "admin", keyId: "admin-key", name: "Administrator" };
+    return {
+      role: "admin",
+      keyId: "admin-key",
+      name: "Administrator",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      authMethod: "global-key",
+    };
   }
   if (operatorKey && secureCompare(token, operatorKey)) {
-    return { role: "operator", keyId: "operator-key", name: "Operator" };
+    return {
+      role: "operator",
+      keyId: "operator-key",
+      name: "Operator",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      authMethod: "global-key",
+    };
   }
   if (viewerKey && secureCompare(token, viewerKey)) {
-    return { role: "viewer", keyId: "viewer-key", name: "Viewer" };
+    return {
+      role: "viewer",
+      keyId: "viewer-key",
+      name: "Viewer",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      authMethod: "global-key",
+    };
   }
 
   // Non-production fallback compatibility for legacy dev keys
   if (config.nodeEnv !== "production") {
     if (secureCompare(token, "cp-admin-dev-key")) {
-      return { role: "admin", keyId: "admin-legacy-key", name: "Administrator (Legacy Dev)" };
+      return {
+        role: "admin",
+        keyId: "admin-legacy-key",
+        name: "Administrator (Legacy Dev)",
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        authMethod: "global-key",
+      };
     }
     if (secureCompare(token, "cp-operator-dev-key")) {
-      return { role: "operator", keyId: "operator-legacy-key", name: "Operator (Legacy Dev)" };
+      return {
+        role: "operator",
+        keyId: "operator-legacy-key",
+        name: "Operator (Legacy Dev)",
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        authMethod: "global-key",
+      };
     }
     if (secureCompare(token, "cp-viewer-dev-key")) {
-      return { role: "viewer", keyId: "viewer-legacy-key", name: "Viewer (Legacy Dev)" };
+      return {
+        role: "viewer",
+        keyId: "viewer-legacy-key",
+        name: "Viewer (Legacy Dev)",
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        authMethod: "global-key",
+      };
     }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves global API keys, Neon Auth JWTs (auto-provisioning user workspaces),
+ * and user-created workspace API keys.
+ */
+export async function resolveAuthenticatedUser(token: string): Promise<AuthenticatedUser | null> {
+  const staticUser = resolveUser(token);
+  if (staticUser) {
+    return staticUser;
+  }
+
+  if (looksLikeJwt(token) && config.auth.neonAuthJwksUrl) {
+    const claims = await verifyNeonAuthJwt(token);
+    if (claims) {
+      const workspace = await workspacesRepo.ensureWorkspaceForUser(
+        claims.sub,
+        claims.email,
+        claims.name
+      );
+      return {
+        role: "admin",
+        keyId: `neon:${claims.sub}`,
+        name: claims.name || claims.email || "Neon User",
+        userId: claims.sub,
+        email: claims.email,
+        workspaceId: workspace.id,
+        authMethod: "neon-auth",
+      };
+    }
+  }
+
+  try {
+    const keyRow = await workspacesRepo.verifyWorkspaceApiKey(token);
+    if (keyRow) {
+      return {
+        role: keyRow.role as AuthRole,
+        keyId: keyRow.id,
+        name: keyRow.name,
+        workspaceId: keyRow.workspace_id,
+        authMethod: "workspace-key",
+      };
+    }
+  } catch {
+    // Database unavailable or migration not yet applied: treat as unresolved token
   }
 
   return null;
@@ -82,11 +169,21 @@ function isSafeReadRequest(req: Request): boolean {
 }
 
 /**
- * Middleware that strictly requires a valid API token (unless AUTH_ENABLED=false).
+ * Middleware that strictly requires a valid API token or Neon Auth JWT (unless AUTH_ENABLED=false).
  */
-export function authenticate(req: Request, res: Response, next: NextFunction): void {
+export async function authenticate(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   if (!config.auth.enabled) {
-    req.user = { role: "admin", keyId: "auth-disabled", name: "Open Access" };
+    req.user = {
+      role: "admin",
+      keyId: "auth-disabled",
+      name: "Open Access",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      authMethod: "auth-disabled",
+    };
     next();
     return;
   }
@@ -101,7 +198,7 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
     return;
   }
 
-  const user = resolveUser(token);
+  const user = await resolveAuthenticatedUser(token);
   if (!user) {
     res.status(401).json({
       error: "Authentication failed",
@@ -116,12 +213,22 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
 
 /**
  * Middleware for read/viewer endpoints.
- * When PUBLIC_READ_ACCESS=true, anonymous GET/HEAD requests are granted read-only viewer access,
- * while invalid supplied tokens are still rejected so clients detect stale keys cleanly.
+ * When PUBLIC_READ_ACCESS=true, anonymous GET/HEAD requests are granted read-only viewer access
+ * to the Public Demo Workspace, while invalid supplied tokens are rejected so clients detect stale keys.
  */
-export function authenticateViewer(req: Request, res: Response, next: NextFunction): void {
+export async function authenticateViewer(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   if (!config.auth.enabled) {
-    req.user = { role: "admin", keyId: "auth-disabled", name: "Open Access" };
+    req.user = {
+      role: "admin",
+      keyId: "auth-disabled",
+      name: "Open Access",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      authMethod: "auth-disabled",
+    };
     next();
     return;
   }
@@ -129,7 +236,7 @@ export function authenticateViewer(req: Request, res: Response, next: NextFuncti
   const token = extractToken(req);
 
   if (token) {
-    const user = resolveUser(token);
+    const user = await resolveAuthenticatedUser(token);
     if (!user) {
       res.status(401).json({
         error: "Authentication failed",
@@ -143,7 +250,13 @@ export function authenticateViewer(req: Request, res: Response, next: NextFuncti
   }
 
   if (config.auth.publicReadAccess && isSafeReadRequest(req)) {
-    req.user = { role: "viewer", keyId: "public-read", name: "Public Viewer" };
+    req.user = {
+      role: "viewer",
+      keyId: "public-read",
+      name: "Public Viewer",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      authMethod: "public-read",
+    };
     next();
     return;
   }

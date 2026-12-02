@@ -2,8 +2,10 @@ import * as alertsRepo from "../db/repositories/alerts.repo";
 import * as incidentsRepo from "../db/repositories/incidents.repo";
 import * as metricsRepo from "../db/repositories/metrics.repo";
 import * as checksRepo from "../db/repositories/checks.repo";
+import * as servicesRepo from "../db/repositories/services.repo";
 import { AlertRule } from "../types/alert.types";
 import { HealthCheckEventPayload } from "../types/event.types";
+import { DEFAULT_WORKSPACE_ID } from "../types/workspace.types";
 import { logger } from "../utils/logger";
 
 export function isAlertWithinCooldown(
@@ -26,9 +28,14 @@ export function isAlertWithinCooldown(
 
 export async function evaluateAlertRulesForCheck(payload: HealthCheckEventPayload): Promise<void> {
   const { serviceId } = payload;
+  let workspaceId = payload.workspaceId;
+  if (!workspaceId) {
+    const svc = await servicesRepo.getServiceById(serviceId);
+    workspaceId = svc?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+  }
 
-  // Retrieve applicable active rules (both service-specific and global)
-  const rules = await alertsRepo.listAlertRules(serviceId);
+  // Retrieve applicable active rules scoped strictly to this service's workspace
+  const rules = await alertsRepo.listAlertRules(serviceId, workspaceId);
   const activeRules = rules.filter(function (r) {
     return r.isEnabled && (r.serviceId === null || r.serviceId === serviceId);
   });
@@ -37,7 +44,7 @@ export async function evaluateAlertRulesForCheck(payload: HealthCheckEventPayloa
 
   for (const rule of activeRules) {
     try {
-      await evaluateSingleRule(rule, payload);
+      await evaluateSingleRule(rule, { ...payload, workspaceId });
     } catch (ruleErr: unknown) {
       logger.error("AlertEngine", `Failed evaluating rule ${rule.name} (${rule.id}):`, ruleErr);
     }
@@ -104,8 +111,10 @@ async function evaluateSingleRule(rule: AlertRule, payload: HealthCheckEventPayl
     }
 
     // Trigger new alert
+    const workspaceId = payload.workspaceId ?? rule.workspaceId ?? DEFAULT_WORKSPACE_ID;
     logger.warn("AlertEngine", `TRIGGERING ALERT: [${rule.severity.toUpperCase()}] ${rule.name}: ${violationMessage}`);
     const alert = await alertsRepo.createAlert({
+      workspaceId,
       ruleId: rule.id,
       serviceId,
       severity: rule.severity,
@@ -118,6 +127,7 @@ async function evaluateSingleRule(rule: AlertRule, payload: HealthCheckEventPayl
     let incident = await incidentsRepo.getOpenIncidentForService(serviceId);
     if (!incident) {
       incident = await incidentsRepo.createIncident({
+        workspaceId,
         serviceId,
         title: `Service Degradation: ${rule.name}`,
         severity: rule.severity,

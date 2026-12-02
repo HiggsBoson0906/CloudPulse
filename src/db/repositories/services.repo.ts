@@ -5,10 +5,12 @@ import {
   ServiceRow,
   UpdateServiceInput,
 } from "../../types/service.types";
+import { DEFAULT_WORKSPACE_ID } from "../../types/workspace.types";
 
 export function mapRowToService(row: ServiceRow): ServiceRecord {
   return {
     id: row.id,
+    workspaceId: row.workspace_id,
     name: row.name,
     baseUrl: row.base_url,
     healthCheckPath: row.health_check_path,
@@ -22,8 +24,10 @@ export function mapRowToService(row: ServiceRow): ServiceRecord {
 }
 
 export async function createService(input: CreateServiceInput): Promise<ServiceRecord> {
+  const workspaceId = input.workspaceId ?? DEFAULT_WORKSPACE_ID;
   const sql = `
     INSERT INTO services (
+      workspace_id,
       name,
       base_url,
       health_check_path,
@@ -31,9 +35,10 @@ export async function createService(input: CreateServiceInput): Promise<ServiceR
       check_interval_seconds,
       timeout_ms,
       is_enabled
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
     RETURNING
       id,
+      workspace_id,
       name,
       base_url,
       health_check_path,
@@ -46,6 +51,7 @@ export async function createService(input: CreateServiceInput): Promise<ServiceR
   `;
 
   const params: unknown[] = [
+    workspaceId,
     input.name,
     input.baseUrl,
     input.healthCheckPath ?? "/health",
@@ -60,12 +66,18 @@ export async function createService(input: CreateServiceInput): Promise<ServiceR
 }
 
 export async function listServices(filter?: {
+  workspaceId?: string;
   environment?: string;
   isEnabled?: boolean;
 }): Promise<ServiceRecord[]> {
   const whereClauses: string[] = [];
   const params: unknown[] = [];
   let paramIdx = 1;
+
+  if (filter?.workspaceId) {
+    whereClauses.push(`workspace_id = $${paramIdx++}`);
+    params.push(filter.workspaceId);
+  }
 
   if (filter?.environment) {
     whereClauses.push(`environment = $${paramIdx++}`);
@@ -82,6 +94,7 @@ export async function listServices(filter?: {
   const sql = `
     SELECT
       id,
+      workspace_id,
       name,
       base_url,
       health_check_path,
@@ -100,10 +113,18 @@ export async function listServices(filter?: {
   return result.rows.map(mapRowToService);
 }
 
-export async function getServiceById(id: string): Promise<ServiceRecord | null> {
+export async function getServiceById(
+  id: string,
+  workspaceId?: string
+): Promise<ServiceRecord | null> {
+  const params: unknown[] = [id];
+  const workspaceFilter = workspaceId ? `AND workspace_id = $2` : "";
+  if (workspaceId) params.push(workspaceId);
+
   const sql = `
     SELECT
       id,
+      workspace_id,
       name,
       base_url,
       health_check_path,
@@ -114,21 +135,23 @@ export async function getServiceById(id: string): Promise<ServiceRecord | null> 
       created_at,
       updated_at
     FROM services
-    WHERE id = $1;
+    WHERE id = $1 ${workspaceFilter};
   `;
 
-  const result = await query<ServiceRow>(sql, [id]);
+  const result = await query<ServiceRow>(sql, params);
   if (result.rows.length === 0) return null;
   return mapRowToService(result.rows[0]);
 }
 
 export async function findByNameAndEnvironment(
   name: string,
-  environment: string
+  environment: string,
+  workspaceId: string = DEFAULT_WORKSPACE_ID
 ): Promise<ServiceRecord | null> {
   const sql = `
     SELECT
       id,
+      workspace_id,
       name,
       base_url,
       health_check_path,
@@ -139,17 +162,18 @@ export async function findByNameAndEnvironment(
       created_at,
       updated_at
     FROM services
-    WHERE LOWER(name) = LOWER($1) AND environment = $2;
+    WHERE workspace_id = $1 AND LOWER(name) = LOWER($2) AND environment = $3;
   `;
 
-  const result = await query<ServiceRow>(sql, [name, environment]);
+  const result = await query<ServiceRow>(sql, [workspaceId, name, environment]);
   if (result.rows.length === 0) return null;
   return mapRowToService(result.rows[0]);
 }
 
 export async function updateService(
   id: string,
-  input: UpdateServiceInput
+  input: UpdateServiceInput,
+  workspaceId?: string
 ): Promise<ServiceRecord | null> {
   const setClauses: string[] = [];
   const params: unknown[] = [];
@@ -191,19 +215,25 @@ export async function updateService(
   }
 
   if (setClauses.length === 0) {
-    return getServiceById(id);
+    return getServiceById(id, workspaceId);
   }
 
   setClauses.push(`updated_at = NOW()`);
   params.push(id);
-  const idPlaceholder = `$${paramIndex}`;
+  const idPlaceholder = `$${paramIndex++}`;
+  let workspaceClause = "";
+  if (workspaceId) {
+    params.push(workspaceId);
+    workspaceClause = `AND workspace_id = $${paramIndex++}`;
+  }
 
   const sql = `
     UPDATE services
     SET ${setClauses.join(", ")}
-    WHERE id = ${idPlaceholder}
+    WHERE id = ${idPlaceholder} ${workspaceClause}
     RETURNING
       id,
+      workspace_id,
       name,
       base_url,
       health_check_path,
@@ -220,12 +250,16 @@ export async function updateService(
   return mapRowToService(result.rows[0]);
 }
 
-export async function deleteService(id: string): Promise<boolean> {
+export async function deleteService(id: string, workspaceId?: string): Promise<boolean> {
+  const params: unknown[] = [id];
+  const workspaceClause = workspaceId ? `AND workspace_id = $2` : "";
+  if (workspaceId) params.push(workspaceId);
+
   const sql = `
     DELETE FROM services
-    WHERE id = $1;
+    WHERE id = $1 ${workspaceClause};
   `;
 
-  const result = await query(sql, [id]);
+  const result = await query(sql, params);
   return (result.rowCount ?? 0) > 0;
 }

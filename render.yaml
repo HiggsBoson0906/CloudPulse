@@ -53,3 +53,10 @@ services:
         value: "5000"
       - key: ALLOW_PRIVATE_TARGETS
         value: "false"
+      - key: MAX_SERVICES_PER_WORKSPACE
+        value: "10"
+      - key: MIN_CHECK_INTERVAL_SECONDS
+        value: "15"
+      # Optional: Set NEON_AUTH_BASE_URL (from Neon Console -> Better Auth) to enable per-user workspaces
+      # - key: NEON_AUTH_BASE_URL
+      #   sync: false
