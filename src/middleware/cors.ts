@@ -61,6 +61,10 @@ export function corsMiddleware(req: Request, res: Response, next: NextFunction):
   const origin = req.headers.origin;
   const configuredOrigins = config.cors.allowedOrigins;
 
+  if (origin) {
+    res.setHeader("Vary", "Origin");
+  }
+
   const allowOrigin = origin ? isOriginAllowed(origin, configuredOrigins, config.nodeEnv) : false;
 
   if (allowOrigin && origin) {

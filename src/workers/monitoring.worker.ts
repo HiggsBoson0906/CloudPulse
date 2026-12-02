@@ -2,6 +2,7 @@ import { config } from "../config";
 import { enforceStartupConfig } from "../config/validator";
 import * as servicesRepo from "../db/repositories/services.repo";
 import { executeServiceCheck, toHealthCheckPayload } from "../services/monitoring.service";
+import { buildHealthCheckEvent, processHealthCheckEvent } from "../services/event-processor.service";
 import { publishHealthCheckEvent, closeProducer } from "../kafka/producer";
 import { ensureKafkaTopics } from "../kafka/client";
 import { cacheService } from "../redis/cache.service";
@@ -9,7 +10,8 @@ import { closeRedis } from "../redis/client";
 import { closePool } from "../db/pool";
 import { logger } from "../utils/logger";
 
-let isRunning = true;
+let isRunning = false;
+let loopTimer: ReturnType<typeof setTimeout> | null = null;
 // Track last check timestamp per service to honor checkIntervalSeconds
 const lastCheckTimes = new Map<string, number>();
 
@@ -39,11 +41,19 @@ async function checkDueServices(): Promise<void> {
           if (result) {
             const payload = toHealthCheckPayload(result);
 
-            // 1. Publish to Kafka event stream
-            try {
-              await publishHealthCheckEvent(payload);
-            } catch (kafkaErr: unknown) {
-              logger.warn("MonitoringWorker", `Failed to publish check event for service ${service.id} to Kafka:`, kafkaErr);
+            // 1. Dispatch event via Kafka or direct in-process fallback
+            if (config.kafka.enabled) {
+              try {
+                await publishHealthCheckEvent(payload);
+              } catch (kafkaErr: unknown) {
+                logger.warn("MonitoringWorker", `Failed to publish check event for service ${service.id} to Kafka:`, kafkaErr);
+              }
+            } else {
+              try {
+                await processHealthCheckEvent(buildHealthCheckEvent(payload, "cloudpulse-inprocess-monitor"));
+              } catch (procErr: unknown) {
+                logger.error("MonitoringWorker", `Failed in-process event handling for service ${service.id}:`, procErr);
+              }
             }
 
             // 2. Update latest status in Redis
@@ -69,27 +79,42 @@ async function checkDueServices(): Promise<void> {
   }
 }
 
-async function startMonitoringWorker(): Promise<void> {
-  enforceStartupConfig();
-  logger.info("MonitoringWorker", `Starting monitoring worker (interval: ${config.monitoring.loopIntervalMs}ms, concurrency: ${config.monitoring.concurrency})`);
+export async function startMonitoringLoop(): Promise<void> {
+  if (isRunning) return;
+  isRunning = true;
 
-  // Ensure Kafka topics exist
-  await ensureKafkaTopics();
+  const mode = config.kafka.enabled ? "kafka" : "in-process";
+  logger.info(
+    "MonitoringWorker",
+    `Starting monitoring loop (mode: ${mode}, interval: ${config.monitoring.loopIntervalMs}ms, concurrency: ${config.monitoring.concurrency})`
+  );
+
+  if (config.kafka.enabled) {
+    await ensureKafkaTopics();
+  }
 
   async function scheduleNext(): Promise<void> {
     if (!isRunning) return;
     await checkDueServices();
     if (isRunning) {
-      setTimeout(scheduleNext, config.monitoring.loopIntervalMs);
+      loopTimer = setTimeout(scheduleNext, config.monitoring.loopIntervalMs);
     }
   }
 
-  scheduleNext();
+  void scheduleNext();
+}
+
+export function stopMonitoringLoop(): void {
+  isRunning = false;
+  if (loopTimer) {
+    clearTimeout(loopTimer);
+    loopTimer = null;
+  }
 }
 
 async function handleShutdown(signal: string): Promise<void> {
   logger.info("MonitoringWorker", `Received ${signal}. Stopping monitoring worker...`);
-  isRunning = false;
+  stopMonitoringLoop();
 
   try {
     await closeProducer();
@@ -103,11 +128,13 @@ async function handleShutdown(signal: string): Promise<void> {
   }
 }
 
-process.on("SIGTERM", function (): void {
-  handleShutdown("SIGTERM");
-});
-process.on("SIGINT", function (): void {
-  handleShutdown("SIGINT");
-});
-
-startMonitoringWorker();
+if (require.main === module) {
+  enforceStartupConfig();
+  process.on("SIGTERM", function (): void {
+    void handleShutdown("SIGTERM");
+  });
+  process.on("SIGINT", function (): void {
+    void handleShutdown("SIGINT");
+  });
+  void startMonitoringLoop();
+}

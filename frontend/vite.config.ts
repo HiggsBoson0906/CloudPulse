@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/auth': 'http://localhost:3000',
       '/health': 'http://localhost:3000',
       '/ready': 'http://localhost:3000',
       '/services': 'http://localhost:3000',

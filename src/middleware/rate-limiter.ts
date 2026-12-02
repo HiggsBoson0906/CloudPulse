@@ -6,6 +6,14 @@ export interface RateLimitOptions {
   windowSeconds?: number; // per window seconds
 }
 
+function getClientIp(req: Request): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim().length > 0) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || "127.0.0.1";
+}
+
 export function createRateLimiter(options: RateLimitOptions = {}) {
   const limit = options.limit ?? 120; // 120 requests
   const windowSeconds = options.windowSeconds ?? 60; // per minute
@@ -15,7 +23,13 @@ export function createRateLimiter(options: RateLimitOptions = {}) {
     res: Response,
     next: NextFunction
   ): Promise<void> {
-    const clientIp = (req.headers["x-forwarded-for"] as string) || req.socket.remoteAddress || "127.0.0.1";
+    // Allow platform health & readiness probes without rate limiting
+    if (req.path === "/health" || req.path === "/ready") {
+      next();
+      return;
+    }
+
+    const clientIp = getClientIp(req);
     const result = await cacheService.checkRateLimit(`ip:${clientIp}`, limit, windowSeconds);
 
     res.setHeader("X-RateLimit-Limit", limit.toString());

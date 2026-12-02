@@ -6,7 +6,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: 1000;
   animation: fadeIn 0.15s ease-out;
   padding: 16px;
 }
@@ -85,6 +85,17 @@
   border-radius: 12px;
 }
 
+.statusBadgeReadOnly {
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--cp-font-mono);
+  color: var(--cp-status-degraded-text);
+  background-color: var(--cp-status-degraded-bg);
+  border: 1px solid var(--cp-status-degraded-border);
+  padding: 2px 8px;
+  border-radius: 12px;
+}
+
 .closeBtn {
   background: transparent;
   border: none;
@@ -108,6 +119,43 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.infoBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--cp-radius-sm);
+  background-color: var(--cp-bg-well);
+  border: 1px solid var(--cp-border-subtle);
+  color: var(--cp-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.infoBanner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--cp-status-degraded);
+}
+
+.errorBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--cp-radius-sm);
+  background-color: var(--cp-status-down-bg);
+  border: 1px solid var(--cp-status-down-border);
+  color: var(--cp-status-down-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.errorBanner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .inputGroup {
@@ -247,13 +295,27 @@
   transition: opacity var(--cp-transition-micro);
 }
 
-.saveBtn:hover {
+.saveBtn:hover:not(:disabled) {
   opacity: 0.9;
+}
+
+.saveBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+.spinning {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 @keyframes slideUp {

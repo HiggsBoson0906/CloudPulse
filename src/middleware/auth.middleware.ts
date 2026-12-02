@@ -21,7 +21,7 @@ function secureCompare(a: string, b: string): boolean {
 /**
  * Extracts authentication token from Bearer header or X-API-Key header.
  */
-function extractToken(req: Request): string | null {
+export function extractToken(req: Request): string | null {
   const authHeader = req.headers["authorization"];
   if (typeof authHeader === "string") {
     const parts = authHeader.trim().split(/\s+/);
@@ -41,7 +41,7 @@ function extractToken(req: Request): string | null {
 /**
  * Validates token against configured keys and resolves the user's role.
  */
-function resolveUser(token: string): AuthenticatedUser | null {
+export function resolveUser(token: string): AuthenticatedUser | null {
   const { adminKey, operatorKey, viewerKey } = config.auth;
 
   if (adminKey && secureCompare(token, adminKey)) {
@@ -70,16 +70,27 @@ function resolveUser(token: string): AuthenticatedUser | null {
   return null;
 }
 
-const ROLE_HIERARCHY: Record<AuthRole, number> = {
+export const ROLE_HIERARCHY: Record<AuthRole, number> = {
   viewer: 1,
   operator: 2,
   admin: 3,
 };
 
+function isSafeReadRequest(req: Request): boolean {
+  const method = (req.method || "").toUpperCase();
+  return method === "GET" || method === "HEAD";
+}
+
 /**
- * Middleware that requires a valid API token.
+ * Middleware that strictly requires a valid API token (unless AUTH_ENABLED=false).
  */
 export function authenticate(req: Request, res: Response, next: NextFunction): void {
+  if (!config.auth.enabled) {
+    req.user = { role: "admin", keyId: "auth-disabled", name: "Open Access" };
+    next();
+    return;
+  }
+
   const token = extractToken(req);
 
   if (!token) {
@@ -101,6 +112,46 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
 
   req.user = user;
   next();
+}
+
+/**
+ * Middleware for read/viewer endpoints.
+ * When PUBLIC_READ_ACCESS=true, anonymous GET/HEAD requests are granted read-only viewer access,
+ * while invalid supplied tokens are still rejected so clients detect stale keys cleanly.
+ */
+export function authenticateViewer(req: Request, res: Response, next: NextFunction): void {
+  if (!config.auth.enabled) {
+    req.user = { role: "admin", keyId: "auth-disabled", name: "Open Access" };
+    next();
+    return;
+  }
+
+  const token = extractToken(req);
+
+  if (token) {
+    const user = resolveUser(token);
+    if (!user) {
+      res.status(401).json({
+        error: "Authentication failed",
+        message: "Invalid API key or token",
+      });
+      return;
+    }
+    req.user = user;
+    next();
+    return;
+  }
+
+  if (config.auth.publicReadAccess && isSafeReadRequest(req)) {
+    req.user = { role: "viewer", keyId: "public-read", name: "Public Viewer" };
+    next();
+    return;
+  }
+
+  res.status(401).json({
+    error: "Authentication required",
+    message: "Missing Authorization header or X-API-Key",
+  });
 }
 
 /**
@@ -133,4 +184,4 @@ export function requireRole(minimumRole: AuthRole) {
 
 export const requireAdmin = [authenticate, requireRole("admin")];
 export const requireOperator = [authenticate, requireRole("operator")];
-export const requireViewer = [authenticate, requireRole("viewer")];
+export const requireViewer = [authenticateViewer, requireRole("viewer")];

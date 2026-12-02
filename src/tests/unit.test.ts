@@ -768,5 +768,245 @@ export async function runUnitTests(): Promise<{ passed: number; failed: number }
     }
   });
 
+  // 12. Option B Auth (Public Reads, Protected Writes) & Session Introspection
+  await runTest("Auth Option B: PUBLIC_READ_ACCESS grants anonymous GET viewer access but rejects anonymous POST", function () {
+    const { authenticateViewer } = require("../middleware/auth.middleware");
+    const { config } = require("../config");
+    const originalPublicRead = config.auth.publicReadAccess;
+    const originalAuthEnabled = config.auth.enabled;
+
+    try {
+      config.auth.enabled = true;
+      config.auth.publicReadAccess = true;
+
+      // Anonymous GET -> passes as Public Viewer
+      let getNext = false;
+      const getReq: any = { method: "GET", headers: {} };
+      const getRes: any = { status: () => getRes, json: () => {} };
+      authenticateViewer(getReq, getRes, () => {
+        getNext = true;
+      });
+      assert.strictEqual(getNext, true);
+      assert.strictEqual(getReq.user?.role, "viewer");
+      assert.strictEqual(getReq.user?.keyId, "public-read");
+
+      // Anonymous POST -> rejected 401
+      let postStatus = 0;
+      let postNext = false;
+      const postReq: any = { method: "POST", headers: {} };
+      const postRes: any = {
+        status(s: number) {
+          postStatus = s;
+          return this;
+        },
+        json() {},
+      };
+      authenticateViewer(postReq, postRes, () => {
+        postNext = true;
+      });
+      assert.strictEqual(postStatus, 401);
+      assert.strictEqual(postNext, false);
+
+      // Invalid token even on GET -> rejected 401 so stale keys are surfaced cleanly
+      let badStatus = 0;
+      const badReq: any = { method: "GET", headers: { authorization: "Bearer invalid-stale-key" } };
+      const badRes: any = {
+        status(s: number) {
+          badStatus = s;
+          return this;
+        },
+        json() {},
+      };
+      authenticateViewer(badReq, badRes, () => {});
+      assert.strictEqual(badStatus, 401);
+
+      // Valid Admin token on GET -> authenticated as admin
+      let adminNext = false;
+      const adminReq: any = {
+        method: "GET",
+        headers: { authorization: `Bearer ${config.auth.adminKey}` },
+      };
+      authenticateViewer(adminReq, getRes, () => {
+        adminNext = true;
+      });
+      assert.strictEqual(adminNext, true);
+      assert.strictEqual(adminReq.user?.role, "admin");
+    } finally {
+      config.auth.publicReadAccess = originalPublicRead;
+      config.auth.enabled = originalAuthEnabled;
+    }
+  });
+
+  await runTest("Auth Session: reports accurate capabilities for anonymous, operator, admin, and invalid keys", function () {
+    const { buildAuthSession } = require("../controllers/auth.controller");
+    const { config } = require("../config");
+    const originalPublicRead = config.auth.publicReadAccess;
+    const originalAuthEnabled = config.auth.enabled;
+
+    try {
+      config.auth.enabled = true;
+      config.auth.publicReadAccess = true;
+
+      const anon = buildAuthSession({ headers: {} } as any);
+      assert.strictEqual(anon.status, 200);
+      assert.strictEqual(anon.body.publicReadAccess, true);
+      assert.strictEqual(anon.body.authenticated, false);
+      assert.strictEqual(anon.body.canRead, true);
+      assert.strictEqual(anon.body.canOperate, false);
+      assert.strictEqual(anon.body.canAdmin, false);
+
+      const op = buildAuthSession({
+        headers: { authorization: `Bearer ${config.auth.operatorKey}` },
+      } as any);
+      assert.strictEqual(op.status, 200);
+      assert.strictEqual(op.body.authenticated, true);
+      assert.strictEqual(op.body.role, "operator");
+      assert.strictEqual(op.body.canOperate, true);
+      assert.strictEqual(op.body.canAdmin, false);
+
+      const adm = buildAuthSession({
+        headers: { "x-api-key": config.auth.adminKey },
+      } as any);
+      assert.strictEqual(adm.status, 200);
+      assert.strictEqual(adm.body.authenticated, true);
+      assert.strictEqual(adm.body.role, "admin");
+      assert.strictEqual(adm.body.canAdmin, true);
+
+      const invalid = buildAuthSession({
+        headers: { authorization: "Bearer wrong-key" },
+      } as any);
+      assert.strictEqual(invalid.status, 401);
+      assert.strictEqual(invalid.body.keyProvided, true);
+      assert.strictEqual(invalid.body.keyValid, false);
+    } finally {
+      config.auth.publicReadAccess = originalPublicRead;
+      config.auth.enabled = originalAuthEnabled;
+    }
+  });
+
+  // 13. Cloud Postgres SSL, PEM Normalization & Flexible Kafka Config
+  await runTest("Postgres SSL: enables SSL for cloud hosts and sslmode=require while skipping local Docker hosts", function () {
+    const { resolvePgSslConfig } = require("../db/pool");
+
+    assert.deepStrictEqual(
+      resolvePgSslConfig("postgres://user:pass@localhost:5432/cloudpulse", "true", "production"),
+      { rejectUnauthorized: false }
+    );
+    assert.strictEqual(
+      resolvePgSslConfig("postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require", "false", "production"),
+      undefined
+    );
+    assert.strictEqual(
+      resolvePgSslConfig("postgres://postgres:postgres@postgres:5432/cloudpulse", "auto", "production"),
+      undefined
+    );
+    assert.deepStrictEqual(
+      resolvePgSslConfig("postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require", "auto", "development"),
+      { rejectUnauthorized: false }
+    );
+    assert.deepStrictEqual(
+      resolvePgSslConfig("postgres://user:pass@dpg-12345.oregon-postgres.render.com/cloudpulse", "auto", "production"),
+      { rejectUnauthorized: false }
+    );
+  });
+
+  await runTest("Config & PEM: normalizes escaped newlines and base64 PEMs, allows USE_KAFKA=false without brokers", function () {
+    const { config, normalizePem } = require("../config");
+    const { validateSystemConfig } = require("../config/validator");
+
+    assert.strictEqual(
+      normalizePem("-----BEGIN CERT-----\\nABC\\n-----END CERT-----"),
+      "-----BEGIN CERT-----\nABC\n-----END CERT-----"
+    );
+
+    const b64Pem = "base64:" + Buffer.from("-----BEGIN KEY-----\nXYZ\n-----END KEY-----", "utf8").toString("base64");
+    assert.strictEqual(normalizePem(b64Pem), "-----BEGIN KEY-----\nXYZ\n-----END KEY-----");
+
+    const origEnv = config.nodeEnv;
+    const origDbUrl = config.databaseUrl;
+    const origKafkaEnabled = config.kafka.enabled;
+    const origBrokers = config.kafka.brokers;
+    const origPublicRead = config.auth.publicReadAccess;
+    const origAdminKey = config.auth.adminKey;
+
+    try {
+      config.nodeEnv = "production";
+      config.databaseUrl = "postgres://neondb_owner:strongpass@ep-demo.neon.tech/neondb?sslmode=require";
+      config.kafka.enabled = false;
+      config.kafka.brokers = [];
+      config.auth.publicReadAccess = true;
+      config.auth.adminKey = "9f83ab3847c102938475bcdef0192837465abcde9018273645fe1234abcd5678";
+
+      const validResult = validateSystemConfig();
+      assert.strictEqual(validResult.isValid, true, `Expected valid config, got errors: ${validResult.errors.join("; ")}`);
+
+      // Option B (PUBLIC_READ_ACCESS=true) must still enforce strong Admin key in production
+      config.auth.adminKey = "";
+      const missingKeyResult = validateSystemConfig();
+      assert.strictEqual(missingKeyResult.isValid, false);
+      assert(missingKeyResult.errors.some((e: string) => e.includes("CLOUDPULSE_ADMIN_API_KEY")));
+    } finally {
+      config.nodeEnv = origEnv;
+      config.databaseUrl = origDbUrl;
+      config.kafka.enabled = origKafkaEnabled;
+      config.kafka.brokers = origBrokers;
+      config.auth.publicReadAccess = origPublicRead;
+      config.auth.adminKey = origAdminKey;
+    }
+  });
+
+  await runTest("HTTP Smoke: /health and /auth/session work end-to-end with CORS Vary header", async function () {
+    const http = require("http");
+    const { createApp } = require("../app");
+    const { config } = require("../config");
+    const origPublicRead = config.auth.publicReadAccess;
+
+    const app = createApp();
+    const server = http.createServer(app);
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+
+    try {
+      config.auth.publicReadAccess = true;
+
+      const healthRes = await fetch(`http://127.0.0.1:${port}/health`, {
+        headers: { Origin: "https://cloudpulse-demo.vercel.app" },
+      });
+      assert.strictEqual(healthRes.status, 200);
+      assert.strictEqual(healthRes.headers.get("access-control-allow-origin"), "https://cloudpulse-demo.vercel.app");
+      assert.strictEqual(healthRes.headers.get("vary"), "Origin");
+      const healthBody = await healthRes.json();
+      assert.strictEqual(healthBody.status, "ok");
+
+      const anonSessionRes = await fetch(`http://127.0.0.1:${port}/auth/session`);
+      assert.strictEqual(anonSessionRes.status, 200);
+      const anonBody = await anonSessionRes.json();
+      assert.strictEqual(anonBody.publicReadAccess, true);
+      assert.strictEqual(anonBody.authenticated, false);
+      assert.strictEqual(anonBody.canRead, true);
+      assert.strictEqual(anonBody.canAdmin, false);
+
+      const adminSessionRes = await fetch(`http://127.0.0.1:${port}/auth/session`, {
+        headers: { Authorization: `Bearer ${config.auth.adminKey}` },
+      });
+      assert.strictEqual(adminSessionRes.status, 200);
+      const adminBody = await adminSessionRes.json();
+      assert.strictEqual(adminBody.authenticated, true);
+      assert.strictEqual(adminBody.role, "admin");
+      assert.strictEqual(adminBody.canAdmin, true);
+
+      const badSessionRes = await fetch(`http://127.0.0.1:${port}/auth/session`, {
+        headers: { Authorization: "Bearer definitely-invalid" },
+      });
+      assert.strictEqual(badSessionRes.status, 401);
+      const badBody = await badSessionRes.json();
+      assert.strictEqual(badBody.keyValid, false);
+    } finally {
+      config.auth.publicReadAccess = origPublicRead;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   return { passed, failed };
 }

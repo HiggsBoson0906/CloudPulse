@@ -9,11 +9,12 @@ import { AlertsView } from './views/AlertsView';
 import { IncidentsView } from './views/IncidentsView';
 import { Toast, type ToastMessage } from './components/common/Toast';
 import { ApiKeyModal } from './components/common/ApiKeyModal';
-import { api } from './api/client';
+import { api, ApiError } from './api/client';
 import { fetchLatestChecksBounded } from './utils/health-cache';
 import type {
   Alert,
   AlertRule,
+  AuthSession,
   CreateAlertRuleInput,
   CreateServiceInput,
   DashboardSummary,
@@ -37,7 +38,9 @@ export function App() {
   });
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
+  const [keyPromptReason, setKeyPromptReason] = useState<string | null>(null);
   const [hasApiKey, setHasApiKey] = useState(() => Boolean(api.getApiKey()));
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
 
   // Theme Management (Dark / Light Mode)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -111,7 +114,8 @@ export function App() {
 
     try {
       if (isManual) setIsRefreshing(true);
-      const [sumData, svcData, incData, altData, ruleData] = await Promise.all([
+      const [sessionData, sumData, svcData, incData, altData, ruleData] = await Promise.all([
+        api.getAuthSession().catch(() => null),
         api.getDashboardSummary().catch(() => null),
         api.getServices().catch(() => []),
         api.getIncidents().catch(() => []),
@@ -119,6 +123,9 @@ export function App() {
         api.getAlertRules().catch(() => []),
       ]);
 
+      if (sessionData) {
+        setAuthSession(sessionData);
+      }
       setSummary(sumData);
       setServices(svcData);
       setIncidents(incData);
@@ -146,6 +153,20 @@ export function App() {
     async function loadInitial() {
       isFetchingRef.current = true;
       try {
+        let sessionData = await api.getAuthSession().catch(() => null);
+
+        if (!ignore && sessionData && sessionData.keyProvided && sessionData.keyValid === false) {
+          api.setApiKey('', false);
+          setHasApiKey(false);
+          showToast(
+            'info',
+            sessionData.publicReadAccess
+              ? 'Saved API key was invalid and cleared. Switched to read-only mode.'
+              : 'Saved API key was invalid and cleared.'
+          );
+          sessionData = await api.getAuthSession().catch(() => null);
+        }
+
         const [sumData, svcData, incData, altData, ruleData] = await Promise.all([
           api.getDashboardSummary().catch(() => null),
           api.getServices().catch(() => []),
@@ -155,6 +176,7 @@ export function App() {
         ]);
 
         if (!ignore) {
+          setAuthSession(sessionData);
           setSummary(sumData);
           setServices(svcData);
           setIncidents(incData);
@@ -167,7 +189,11 @@ export function App() {
             if (!ignore) setLatestChecks(checksMap);
           }
 
-          if (!ignore && !api.getApiKey()) {
+          const requiresKeyForReads = sessionData
+            ? sessionData.authEnabled && !sessionData.publicReadAccess
+            : true;
+
+          if (!ignore && requiresKeyForReads && !api.getApiKey()) {
             showToast('info', 'No API key configured. Click "Set API Key" in the top bar to connect.');
           }
         }
@@ -235,16 +261,25 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  function handleAuthError(err: unknown) {
-    const msg = err instanceof Error ? err.message : '';
-    if (
-      msg.includes('Authorization') ||
-      msg.includes('Authentication') ||
-      msg.includes('API key') ||
-      msg.includes('token')
-    ) {
+  function handleAuthError(err: unknown, requiredAction?: string): boolean {
+    const isAuthFailure =
+      (err instanceof ApiError && (err.status === 401 || err.status === 403)) ||
+      (err instanceof Error &&
+        (err.message.includes('Authorization') ||
+          err.message.includes('Authentication') ||
+          err.message.includes('API key') ||
+          err.message.includes('not authorized') ||
+          err.message.includes('token')));
+
+    if (isAuthFailure) {
+      setKeyPromptReason(
+        requiredAction ||
+          (err instanceof Error ? err.message : 'Enter an API key to perform this action.')
+      );
       setIsKeyModalOpen(true);
+      return true;
     }
+    return false;
   }
 
   // Service Mutations with Feedback
@@ -255,8 +290,8 @@ export function App() {
       await fetchAllData(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to register service';
-      showToast('error', msg);
-      handleAuthError(err);
+      const prompted = handleAuthError(err, 'Admin API key required to register new services.');
+      showToast('error', prompted ? 'Admin API key required to register services.' : msg);
       throw err;
     }
   }
@@ -268,8 +303,8 @@ export function App() {
       await fetchAllData(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update service';
-      showToast('error', msg);
-      handleAuthError(err);
+      const prompted = handleAuthError(err, 'Admin API key required to update service configuration.');
+      showToast('error', prompted ? 'Admin API key required to update services.' : msg);
       throw err;
     }
   }
@@ -284,8 +319,8 @@ export function App() {
       await fetchAllData(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to delete service';
-      showToast('error', msg);
-      handleAuthError(err);
+      const prompted = handleAuthError(err, 'Admin API key required to delete monitored services.');
+      showToast('error', prompted ? 'Admin API key required to delete services.' : msg);
       throw err;
     }
   }
@@ -298,7 +333,8 @@ export function App() {
       await fetchAllData(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create alert rule';
-      showToast('error', msg);
+      const prompted = handleAuthError(err, 'Admin API key required to create alert rules.');
+      showToast('error', prompted ? 'Admin API key required to create alert rules.' : msg);
       throw err;
     }
   }
@@ -310,7 +346,8 @@ export function App() {
       await fetchAllData(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to delete alert rule';
-      showToast('error', msg);
+      const prompted = handleAuthError(err, 'Admin API key required to delete alert rules.');
+      showToast('error', prompted ? 'Admin API key required to delete alert rules.' : msg);
       throw err;
     }
   }
@@ -323,7 +360,8 @@ export function App() {
       await fetchAllData(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to acknowledge incident';
-      showToast('error', msg);
+      const prompted = handleAuthError(err, 'Operator or Admin API key required to acknowledge incidents.');
+      showToast('error', prompted ? 'Operator or Admin key required to acknowledge incidents.' : msg);
       throw err;
     }
   }
@@ -335,7 +373,8 @@ export function App() {
       await fetchAllData(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to resolve incident';
-      showToast('error', msg);
+      const prompted = handleAuthError(err, 'Operator or Admin API key required to resolve incidents.');
+      showToast('error', prompted ? 'Operator or Admin key required to resolve incidents.' : msg);
       throw err;
     }
   }
@@ -379,7 +418,11 @@ export function App() {
           onManualRefresh={() => fetchAllData(true)}
           isRefreshing={isRefreshing}
           hasApiKey={hasApiKey}
-          onOpenKeyModal={() => setIsKeyModalOpen(true)}
+          authSession={authSession}
+          onOpenKeyModal={() => {
+            setKeyPromptReason(null);
+            setIsKeyModalOpen(true);
+          }}
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenMobileNav={() => setIsMobileNavOpen(true)}
@@ -443,10 +486,27 @@ export function App() {
       {/* API Key Configuration Modal */}
       <ApiKeyModal
         isOpen={isKeyModalOpen}
-        onClose={() => setIsKeyModalOpen(false)}
-        onKeySaved={(key) => {
+        authSession={authSession}
+        promptReason={keyPromptReason}
+        onClose={() => {
+          setIsKeyModalOpen(false);
+          setKeyPromptReason(null);
+        }}
+        onKeySaved={(key, nextSession) => {
           setHasApiKey(Boolean(key));
-          showToast('success', key ? 'API key active. Refreshing telemetry...' : 'API key cleared');
+          if (nextSession !== undefined) {
+            setAuthSession(nextSession);
+          }
+          if (key && nextSession?.role) {
+            const roleName =
+              nextSession.role.charAt(0).toUpperCase() + nextSession.role.slice(1);
+            showToast('success', `${roleName} access unlocked. Refreshing telemetry...`);
+          } else {
+            showToast(
+              key ? 'success' : 'info',
+              key ? 'API key active. Refreshing telemetry...' : 'API key cleared'
+            );
+          }
           fetchAllData(true);
         }}
       />

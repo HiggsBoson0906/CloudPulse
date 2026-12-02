@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Key, RefreshCw, Sun, Moon, Menu } from 'lucide-react';
+import { Clock, Key, Lock, ShieldCheck, RefreshCw, Sun, Moon, Menu } from 'lucide-react';
+import type { AuthSession } from '../../types';
 import styles from './Header.module.css';
 
 /** Cloud-loop SVG logo matching the reference design */
@@ -39,10 +40,62 @@ interface HeaderProps {
   onManualRefresh: () => void;
   isRefreshing: boolean;
   hasApiKey: boolean;
+  authSession?: AuthSession | null;
   onOpenKeyModal: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenMobileNav?: () => void;
+}
+
+function getKeyButtonState(hasApiKey: boolean, authSession?: AuthSession | null): {
+  label: string;
+  title: string;
+  dotClass: string;
+  icon: 'shield' | 'lock' | 'key';
+} {
+  if (authSession && !authSession.authEnabled) {
+    return {
+      label: 'Open Mode',
+      title: 'Authentication is disabled on the backend',
+      dotClass: styles.keyDotActive,
+      icon: 'shield',
+    };
+  }
+
+  if (authSession?.authenticated && authSession.role) {
+    const roleLabel = authSession.role.charAt(0).toUpperCase() + authSession.role.slice(1);
+    return {
+      label: `${roleLabel} Key`,
+      title: `Authenticated as ${authSession.name} (Click to manage key)`,
+      dotClass: authSession.role === 'viewer' ? styles.keyDotReadOnly : styles.keyDotActive,
+      icon: authSession.role === 'admin' ? 'shield' : 'key',
+    };
+  }
+
+  if (hasApiKey) {
+    return {
+      label: 'Key Active',
+      title: 'API Key Configured (Click to change)',
+      dotClass: styles.keyDotActive,
+      icon: 'key',
+    };
+  }
+
+  if (authSession?.publicReadAccess) {
+    return {
+      label: 'Read-Only',
+      title: 'Public read access active — click to unlock Operator or Admin controls',
+      dotClass: styles.keyDotReadOnly,
+      icon: 'lock',
+    };
+  }
+
+  return {
+    label: 'Set API Key',
+    title: 'API Key Missing (Click to configure)',
+    dotClass: styles.keyDotMissing,
+    icon: 'key',
+  };
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -51,12 +104,14 @@ export const Header: React.FC<HeaderProps> = ({
   onManualRefresh,
   isRefreshing,
   hasApiKey,
+  authSession,
   onOpenKeyModal,
   theme,
   onToggleTheme,
   onOpenMobileNav,
 }) => {
   const [utcTime, setUtcTime] = useState<string>('');
+  const keyState = getKeyButtonState(hasApiKey, authSession);
 
   useEffect(() => {
     function updateClock() {
@@ -89,7 +144,6 @@ export const Header: React.FC<HeaderProps> = ({
           <CloudLoopLogo size={24} />
           <span>CloudPulse</span>
         </div>
-      
       </div>
 
       <div className={styles.rightSection}>
@@ -125,12 +179,18 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             className={styles.keyBtn}
             onClick={onOpenKeyModal}
-            title={hasApiKey ? 'API Key Configured (Click to change)' : 'API Key Missing (Click to configure)'}
+            title={keyState.title}
             aria-label="Configure API authentication key"
           >
-            <Key size={14} />
-            <span>{hasApiKey ? 'Key Active' : 'Set API Key'}</span>
-            <span className={hasApiKey ? styles.keyDotActive : styles.keyDotMissing} />
+            {keyState.icon === 'shield' ? (
+              <ShieldCheck size={14} />
+            ) : keyState.icon === 'lock' ? (
+              <Lock size={14} />
+            ) : (
+              <Key size={14} />
+            )}
+            <span>{keyState.label}</span>
+            <span className={keyState.dotClass} />
           </button>
 
           <button

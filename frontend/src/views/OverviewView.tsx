@@ -221,6 +221,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     try {
       setActionInProgress(id);
       await onAcknowledgeIncident(id);
+    } catch {
+      // Toast & auth modal handle error feedback
     } finally {
       setActionInProgress(null);
     }
@@ -230,6 +232,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     try {
       setActionInProgress(id);
       await onResolveIncident(id);
+    } catch {
+      // Toast & auth modal handle error feedback
     } finally {
       setActionInProgress(null);
     }

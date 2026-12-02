@@ -1,0 +1,55 @@
+# CloudPulse Render Blueprint
+# Deploy via Render Dashboard -> New -> Blueprint -> Connect GitHub Repo
+services:
+  - type: web
+    name: cloudpulse-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SERVICE_NAME
+        value: cloudpulse
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: PGSSL
+        value: "true"
+      - key: ENABLE_EMBEDDED_WORKER
+        value: "true"
+      # Option B Auth: Public read-only dashboard, Operator/Admin API keys required for writes
+      - key: AUTH_ENABLED
+        value: "true"
+      - key: PUBLIC_READ_ACCESS
+        value: "true"
+      # Auto-generates a secure high-entropy Admin key on first deploy (view in Render -> Environment)
+      - key: CLOUDPULSE_ADMIN_API_KEY
+        generateValue: true
+      # Optional: add CLOUDPULSE_OPERATOR_API_KEY (min 32 chars) in Render Dashboard -> Environment
+      # if you want a separate Operator-only key for acknowledging/resolving incidents.
+      # Paste your Neon (recommended) or Render PostgreSQL connection string
+      - key: DATABASE_URL
+        sync: false
+      # Set to your Vercel deployment URL (e.g. https://cloudpulse-xyz.vercel.app)
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      # Event Pipeline Mode:
+      # Keep "false" for 2-part setup (Render + Neon).
+      # To use Aiven Free Kafka: set USE_KAFKA="true", KAFKA_NUM_PARTITIONS="2",
+      # plus KAFKA_BROKERS and Aiven SSL/SASL env vars in Render Dashboard.
+      - key: USE_KAFKA
+        value: "false"
+      - key: KAFKA_NUM_PARTITIONS
+        value: "2"
+      - key: WORKER_CHECK_INTERVAL_MS
+        value: "15000"
+      - key: WORKER_CONCURRENCY
+        value: "5"
+      - key: DEFAULT_TIMEOUT_MS
+        value: "5000"
+      - key: ALLOW_PRIVATE_TARGETS
+        value: "false"

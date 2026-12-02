@@ -57,6 +57,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     try {
       setActionInProgress(id);
       await onAcknowledge(id);
+    } catch {
+      // Toast & auth modal handle error feedback
     } finally {
       setActionInProgress(null);
     }
@@ -66,6 +68,8 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
     try {
       setActionInProgress(id);
       await onResolve(id);
+    } catch {
+      // Toast & auth modal handle error feedback
     } finally {
       setActionInProgress(null);
     }

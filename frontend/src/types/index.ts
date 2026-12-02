@@ -1,3 +1,19 @@
+export type AuthRole = 'admin' | 'operator' | 'viewer';
+
+export interface AuthSession {
+  authEnabled: boolean;
+  publicReadAccess: boolean;
+  authenticated: boolean;
+  keyProvided: boolean;
+  keyValid: boolean | null;
+  role: AuthRole | null;
+  effectiveRole: AuthRole | null;
+  name: string;
+  canRead: boolean;
+  canOperate: boolean;
+  canAdmin: boolean;
+}
+
 export type ServiceEnvironment = 'development' | 'staging' | 'production';
 
 export interface ServiceRecord {

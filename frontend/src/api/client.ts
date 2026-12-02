@@ -1,6 +1,7 @@
 import type {
   Alert,
   AlertRule,
+  AuthSession,
   CreateAlertRuleInput,
   CreateServiceInput,
   DashboardSummary,
@@ -13,7 +14,19 @@ import type {
   UpdateServiceInput,
 } from '../types';
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
 
 let storedKey =
   (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('cloudpulse_api_key') : null) ||
@@ -57,10 +70,21 @@ function getUrl(path: string): string {
   return `${BASE_URL}${path}`;
 }
 
-async function authFetch(path: string, options: RequestInit = {}): Promise<Response> {
+interface AuthFetchConfig {
+  overrideKey?: string;
+  skipAuth?: boolean;
+}
+
+async function authFetch(
+  path: string,
+  options: RequestInit = {},
+  authConfig: AuthFetchConfig = {}
+): Promise<Response> {
   const headers = new Headers(options.headers || {});
-  if (currentApiKey && !headers.has('Authorization') && !headers.has('X-API-Key')) {
-    headers.set('Authorization', `Bearer ${currentApiKey}`);
+  const token = authConfig.overrideKey !== undefined ? authConfig.overrideKey : currentApiKey;
+
+  if (!authConfig.skipAuth && token && !headers.has('Authorization') && !headers.has('X-API-Key')) {
+    headers.set('Authorization', `Bearer ${token}`);
   }
   // Automatically bypass ngrok free tier interstitial warning page
   if (BASE_URL.includes('ngrok') && !headers.has('ngrok-skip-browser-warning')) {
@@ -75,8 +99,12 @@ async function authFetch(path: string, options: RequestInit = {}): Promise<Respo
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let errorMsg = `HTTP ${res.status}: ${res.statusText}`;
+    let errorCode: string | undefined;
     try {
       const body = await res.json();
+      if (body?.error && typeof body.error === 'string') {
+        errorCode = body.error;
+      }
       if (body?.message) {
         errorMsg = body.message;
       } else if (body?.error) {
@@ -85,7 +113,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
     } catch {
       // Ignore JSON parse failure on error body
     }
-    throw new Error(errorMsg);
+    throw new ApiError(res.status, errorMsg, errorCode);
   }
   if (res.status === 204) {
     return undefined as unknown as T;
@@ -96,6 +124,29 @@ async function handleResponse<T>(res: Response): Promise<T> {
 export const api = {
   getApiKey,
   setApiKey,
+
+  // Auth & Session Discovery
+  async getAuthSession(): Promise<AuthSession> {
+    const res = await authFetch('/auth/session');
+    if (res.status === 401) {
+      // /auth/session returns structured session state even on 401 when a stored key is invalid
+      const body = await res.json().catch(() => null);
+      if (body && typeof body.publicReadAccess === 'boolean') {
+        return body as AuthSession;
+      }
+    }
+    return handleResponse<AuthSession>(res);
+  },
+
+  async verifyApiKey(candidateKey: string): Promise<AuthSession> {
+    const cleanKey = candidateKey.trim();
+    const res = await authFetch(
+      '/auth/session',
+      {},
+      cleanKey ? { overrideKey: cleanKey } : { skipAuth: true }
+    );
+    return handleResponse<AuthSession>(res);
+  },
 
   // Readiness & Health
   async getReadiness(): Promise<{

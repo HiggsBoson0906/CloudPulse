@@ -222,6 +222,13 @@
   background-color: var(--cp-status-up);
 }
 
+.keyDotReadOnly {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--cp-status-degraded);
+}
+
 .keyDotMissing {
   width: 7px;
   height: 7px;

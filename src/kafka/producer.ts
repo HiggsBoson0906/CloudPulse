@@ -1,8 +1,8 @@
 import { Producer } from "kafkajs";
-import crypto from "crypto";
 import { getKafka } from "./client";
 import { KAFKA_TOPICS } from "./topics";
 import { HealthCheckEvent, HealthCheckEventPayload } from "../types/event.types";
+import { buildHealthCheckEvent } from "../services/event-processor.service";
 import { logger } from "../utils/logger";
 
 let producerInstance: Producer | null = null;
@@ -37,15 +37,7 @@ export async function getProducer(): Promise<Producer> {
 
 export async function publishHealthCheckEvent(payload: HealthCheckEventPayload): Promise<HealthCheckEvent> {
   const producer = await getProducer();
-
-  const event: HealthCheckEvent = {
-    id: crypto.randomUUID(),
-    type: "cloudpulse.health-check.v1",
-    version: "1.0.0",
-    producer: "cloudpulse-monitoring-worker",
-    timestamp: new Date().toISOString(),
-    payload,
-  };
+  const event = buildHealthCheckEvent(payload);
 
   await producer.send({
     topic: KAFKA_TOPICS.HEALTH_CHECKS,
